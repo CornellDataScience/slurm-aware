@@ -29,6 +29,7 @@ from collections import deque
 from dataclasses import dataclass
 from heapq import heappop, heappush
 from itertools import count
+from math import isfinite
 from typing import Callable, Sequence
 
 import numpy as np
@@ -66,6 +67,7 @@ class JobRecord:
         return (self.finish - self.job.arrival) / self.job.duration
 
 
+    
 class DeepRMEnv:
     def __init__(
         self,
@@ -88,6 +90,61 @@ class DeepRMEnv:
         self.truncated = False
 
     # -- Gym-style API -------------------------------------------------------------
+    def deeprm_baseline_reward(self, elapsed): 
+        return -elapsed * sum(1.0 / j.duration for j in self.jobs_in_system())
+
+    def response_time(self, elapsed):
+        return -sum(elapsed for j in self.jobs_in_system())
+
+    def multi_objective_reward(
+        self,
+        elapsed: float,
+        *,
+        slowdown_weight: float = 1.0,
+        fairness_weight: float = 1.0,
+        slowdown_scale: float = 1.0,
+        fairness_scale: float = 1.0,
+        waiting_scale: float = 10.0,
+        fairness_threshold: float = 2.0,
+    ) -> float:
+        """Negative weighted slowdown and excessive-wait costs for the next interval.
+
+        Call before advancing time, over an interval with no interior events.
+        All arrived, unfinished jobs accrue slowdown cost. Only waiting jobs
+        (including backlog) accrue fairness cost, at rate
+        ``max(0, wait / waiting_scale - fairness_threshold) ** 2``.
+        Integrate that rate exactly, including threshold crossings.
+
+        Defaults allow 20 timesteps of waiting before the aging penalty begins;
+        weights and fixed positive cost scales are experimental tuning values.
+        Utilization remains an evaluation metric; see docs/reward-design-proposal.md.
+        This method does not change the reward selected by step().
+        """
+        nonnegative = (elapsed, slowdown_weight, fairness_weight, fairness_threshold)
+        positive = (slowdown_scale, fairness_scale, waiting_scale)
+        if any(not isfinite(value) or value < 0 for value in nonnegative):
+            raise ValueError("Elapsed time, weights and threshold must be finite and >= 0.")
+        if any(not isfinite(value) or value <= 0 for value in positive):
+            raise ValueError("Reward scales and waiting_scale must be finite and > 0.")
+
+        # Integrate squared excess waiting time: (b^3 - a^3) / (3 * scale^2).
+        # Factor the cube difference to avoid subtracting nearly equal cubes.
+        fairness_cost = 0.0
+        waiting = [job for job in self.slots if job is not None] + list(self.backlog)
+        for job in waiting:
+            excess = self.time - job.arrival - fairness_threshold * waiting_scale
+            start = max(0.0, excess)
+            end = max(0.0, excess + elapsed)
+            active_elapsed = elapsed if excess >= 0 else end
+            fairness_cost += (
+                active_elapsed * (end * end + end * start + start * start)
+                / (3.0 * waiting_scale**2)
+            )
+
+        return (
+            slowdown_weight * self.deeprm_baseline_reward(elapsed) / slowdown_scale
+            - fairness_weight * fairness_cost / fairness_scale
+        )
 
     def reset(self, jobs: Sequence[Job] | None = None) -> tuple[np.ndarray, dict]:
         """Start an episode on `jobs` (or replay the previous jobset)."""
@@ -133,7 +190,7 @@ class DeepRMEnv:
             self.config.max_time,
         )
         elapsed = next_time - self.time
-        reward = -elapsed * sum(1.0 / j.duration for j in self.jobs_in_system())
+        reward = self.multi_objective_reward(elapsed)
         self.backend.advance_to(next_time)
         self.time = next_time
         self._process_events()
