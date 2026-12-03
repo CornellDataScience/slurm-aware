@@ -178,12 +178,24 @@ The withholding analysis reports three things:
 Heuristics never withhold, by construction.
 
 **Policy visualization** (`visualize.py`) plays one test jobset and writes a
-single HTML file to `artifacts/deeprm/viz/`. It opens offline in a browser and shows:
+single HTML file to `artifacts/deeprm/viz/`. It opens offline in a browser and is
+meant to be readable without knowing DeepRM. It shows:
+- a plain-language summary of the run (slowdown, waits, utilization, held-back decisions);
 - a strip of every decision, colored by outcome (started a job, waited with nothing
-  fitting, or waited although a job fit), with the probability that time advances;
-- a timeline of every job's wait and run;
-- for each decision, the observation the network saw (cluster image, slot images
-  and backlog), its action probabilities and the visible jobs.
+  fitting, or waited although a job fit), with play/pause and speed controls;
+- one sentence per decision saying what happened and why (e.g. which resource a
+  waiting job is short of);
+- the cluster now, one box per CPU, GPU and memory unit, labelled with the job using it;
+- the waiting jobs, whether each can start and, if not, what it is short of;
+- the resources reserved over the next `lookahead` steps, which slides left as time
+  advances and fades in jobs as they start;
+- the policy's action probabilities;
+- resource use over the whole run and a timeline of every job's wait and run, in a
+  collapsed "Whole run" section;
+- the raw network observation, in a collapsed "Model input" section.
+
+Jobs are colored by type. Stepping forward one decision (next, right arrow or
+playback) animates its effect; other moves are instant.
 
 `--jobset i` is the same jobset as the i-th test jobset in `slurm-deeprm-evaluate`.
 `--policy sjf` (or `fifo`, `packer`, `tetris`, `random`) runs a heuristic instead
