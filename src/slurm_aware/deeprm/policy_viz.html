@@ -634,7 +634,8 @@
         sub = moves + conf;
       } else {
         const ex = visible[0], why = blocker(s, ex);
-        msg = `<b>Waited:</b> none of the ${visible.length} waiting job${visible.length > 1 ? "s" : ""} fit` +
+        msg = (visible.length === 1 ? `<b>Waited:</b> the one waiting job does not fit`
+                                    : `<b>Waited:</b> none of the ${visible.length} waiting jobs fit`) +
               (why ? ` (job ${ex.id} ${why})` : "") + `.`;
         sub = moves + picked + conf;
       }
