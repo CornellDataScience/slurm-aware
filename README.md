@@ -15,6 +15,7 @@ repository root in [allocator/](allocator/README.md).
 | --- | --- |
 | `src/slurm_aware/deeprm/` | Workload generation, simulation, policies, training, and evaluation |
 | `tests/test_deeprm_*.py` | Tests for the active pipeline |
+| [Slurm policy adapter](docs/slurm-adapter.md) | Read a partition or replay a snapshot and recommend the next job |
 | [allocator/](allocator/README.md) | Rust allocator/compute-node connectivity prototype |
 | [docs/deeprm.md](docs/deeprm.md) | Configuration, commands, and implementation details |
 | [Meeting 4 slides](<Slurm-Aware Meeting 4_ .pdf>) | Current project direction |

@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
+slurm-deeprm-adapt = "slurm_aware.deeprm.adapter:main"
 slurm-deeprm-generate = "slurm_aware.deeprm.generator:main"
 slurm-deeprm-train = "slurm_aware.deeprm.train:main"
 slurm-deeprm-evaluate = "slurm_aware.deeprm.evaluate:main"

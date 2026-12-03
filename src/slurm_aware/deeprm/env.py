@@ -53,6 +53,31 @@ class EnvConfig:
             raise ValueError("num_slots, lookahead and max_time must be >= 1; backlog >= 0.")
 
 
+def encode_observation(
+    spec: ClusterSpec, config: EnvConfig, cluster_images: Sequence[np.ndarray],
+    slots: Sequence[Job | None], backlog: int,
+) -> np.ndarray:
+    """Encode the image-policy input for either a simulator or a cluster snapshot."""
+    horizon = config.lookahead
+    width = sum(spec.capacities) * horizon
+    obs = np.zeros((1 + config.num_slots) * width + config.backlog_size, dtype=np.float32)
+    offset = 0
+    for image in cluster_images:
+        obs[offset : offset + image.size] = image.ravel()
+        offset += image.size
+    for job in slots:
+        if job is None:
+            offset += width
+            continue
+        for units, capacity in zip(job.demand, spec.capacities):
+            size = capacity * horizon
+            image = obs[offset : offset + size].reshape(capacity, horizon)
+            image[:units, :job.duration] = 1.0
+            offset += size
+    obs[offset : offset + min(backlog, config.backlog_size)] = 1.0
+    return obs
+
+
 @dataclass
 class JobRecord:
     job: Job
@@ -145,21 +170,9 @@ class DeepRMEnv:
     # -- State -----------------------------------------------------------------------
 
     def observation(self) -> np.ndarray:
-        cfg, T = self.config, self.config.lookahead
-        obs = np.zeros(self.observation_size, dtype=np.float32)
-        offset = 0
-        for image in self.backend.canvas():
-            obs[offset : offset + image.size] = image.ravel()
-            offset += image.size
-        for job in self.slots:
-            for units, capacity in zip(job.demand if job else (), self.spec.capacities):
-                image = obs[offset : offset + capacity * T].reshape(capacity, T)
-                image[:units, : job.duration] = 1.0
-                offset += capacity * T
-            if job is None:
-                offset += self._image_size
-        obs[offset : offset + min(len(self.backlog), cfg.backlog_size)] = 1.0
-        return obs
+        return encode_observation(
+            self.spec, self.config, self.backend.canvas(), self.slots, len(self.backlog)
+        )
 
     def image_shapes(self) -> list[tuple[str, int, int]]:
         """(name, rows, cols) of each image in observation order, for reshaping/plots."""

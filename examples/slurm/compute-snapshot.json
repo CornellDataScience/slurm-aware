@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "captured_at": 1796302800,
+  "nodes": [
+    {
+      "partitions": [
+        "compute"
+      ],
+      "state": [
+        "MIXED"
+      ],
+      "tres": "cpu=8,mem=32G,gres/gpu=2,billing=8",
+      "tres_used": "cpu=4,mem=4G,gres/gpu=1",
+      "alloc_cpus": 4,
+      "alloc_memory": 4096,
+      "name": "worker-a"
+    },
+    {
+      "partitions": [
+        "compute"
+      ],
+      "state": [
+        "IDLE"
+      ],
+      "tres": "cpu=8,mem=32G,billing=8",
+      "tres_used": "",
+      "alloc_cpus": 0,
+      "alloc_memory": 0,
+      "name": "worker-b"
+    }
+  ],
+  "jobs": [
+    {
+      "job_id": 4100,
+      "job_state": [
+        "RUNNING"
+      ],
+      "partition": "compute",
+      "nodes": "worker-a",
+      "tres_alloc_str": "cpu=4,mem=4G,gres/gpu=1",
+      "end_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796303040
+      }
+    },
+    {
+      "job_state": [
+        "PENDING"
+      ],
+      "partition": "compute",
+      "priority": {
+        "set": true,
+        "infinite": false,
+        "number": 1000
+      },
+      "eligible_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302710
+      },
+      "node_count": {
+        "set": true,
+        "infinite": false,
+        "number": 1
+      },
+      "time_limit": {
+        "set": true,
+        "infinite": false,
+        "number": 5
+      },
+      "state_reason": "Resources",
+      "job_id": 4101,
+      "submit_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302700
+      },
+      "tres_req_str": "cpu=6,mem=4G,gres/gpu=1,node=1"
+    },
+    {
+      "job_state": [
+        "PENDING"
+      ],
+      "partition": "compute",
+      "priority": {
+        "set": true,
+        "infinite": false,
+        "number": 1000
+      },
+      "eligible_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302710
+      },
+      "node_count": {
+        "set": true,
+        "infinite": false,
+        "number": 1
+      },
+      "time_limit": {
+        "set": true,
+        "infinite": false,
+        "number": 5
+      },
+      "state_reason": "Resources",
+      "job_id": 4102,
+      "submit_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302705
+      },
+      "tres_per_task": "cpu=2",
+      "tres_req_str": "cpu=2,mem=2G,node=1"
+    },
+    {
+      "job_state": [
+        "PENDING"
+      ],
+      "partition": "compute",
+      "priority": {
+        "set": true,
+        "infinite": false,
+        "number": 1000
+      },
+      "eligible_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302710
+      },
+      "node_count": {
+        "set": true,
+        "infinite": false,
+        "number": 1
+      },
+      "time_limit": {
+        "set": true,
+        "infinite": false,
+        "number": 1
+      },
+      "state_reason": "Resources",
+      "job_id": 4103,
+      "submit_time": {
+        "set": true,
+        "infinite": false,
+        "number": 1796302708
+      },
+      "tres_req_str": "cpu=1,mem=1G,node=1"
+    }
+  ]
+}
