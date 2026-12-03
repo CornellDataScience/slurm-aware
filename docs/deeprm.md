@@ -66,6 +66,20 @@ references. Test evaluation includes FIFO in all reports and comparison plots.
 The environment retains M visible job slots, a backlog count, the `{void, 1..M}`
 actions, time frozen while valid jobs are scheduled, and the slowdown objective.
 Training uses REINFORCE with a per-decision baseline.
+New training runs enable action masking by default: empty and non-fitting slots
+receive zero probability. NOP remains valid even when jobs fit, and has probability
+one when nothing fits. Masking prevents invalid selections; it does not guarantee
+better scheduling or force immediate scheduling. The simulator's transitions,
+reward, observations, and network parameter shapes are unchanged.
+
+Training accepts `--action-masking` (default) and `--no-action-masking`. The setting
+is saved in the checkpoint's training configuration and restored on resume,
+including for validation, evaluation, and visualization. Older checkpoints missing
+the setting retain unmasked behavior. To enable masking for an old experiment,
+start a fresh training run; a resume flag cannot override the saved behavior.
+Visualizer trace metadata records `action_masking`; baseline probability panels
+show the checkpoint's distribution under that saved setting.
+
 The observation omits the original implementation's time-since-last-arrival
 feature. It is not an exact reproduction of the original DeepRM environment.
 

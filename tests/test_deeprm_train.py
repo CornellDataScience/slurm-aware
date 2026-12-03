@@ -84,8 +84,10 @@ def test_gradient_step_favours_above_baseline_action():
     assert net.probabilities(obs[None])[0, 1] > before
 
 
-def test_parallel_and_serial_gradients_match(tmp_path):
-    cfg = small_cfg(tmp_path)
+@pytest.mark.parametrize("action_masking", [False, True])
+def test_parallel_and_serial_gradients_match(tmp_path, action_masking):
+    torch.manual_seed(0)
+    cfg = small_cfg(tmp_path, action_masking=action_masking)
     jobsets = build_jobsets(cfg, "train", cfg.num_jobsets)
     env = DeepRMEnv(SMALL_GEN.cluster, EnvConfig(3, 6, 6, 80))
     state = PolicyNetwork(env.observation_size, env.n_actions).state_dict()
@@ -100,7 +102,10 @@ def test_parallel_and_serial_gradients_match(tmp_path):
         assert {k: v for k, v in serial_stats.items() if k != "entropy_sum"} == {
             k: v for k, v in parallel_stats.items() if k != "entropy_sum"
         }
-    assert all(np.allclose(a, b, atol=1e-5) for a, b in zip(g0, g1))
+    # Compare the per-decision gradients consumed by the optimizer. Summation
+    # order and worker thread counts can round large unnormalized sums differently.
+    for a, b in zip(g0, g1):
+        np.testing.assert_allclose(a / n0, b / n1, atol=1e-6, rtol=1e-5)
 
 
 def test_train_logs_checkpoints_and_resumes(tmp_path):
@@ -119,6 +124,7 @@ def test_train_logs_checkpoints_and_resumes(tmp_path):
     state = load_checkpoint(out / "latest.pt")
     assert state["iteration"] == 2 and (out / "best.pt").exists()
     assert state["fifo_val_metrics"] == fifo_metrics
+    assert state["train_config"]["action_masking"] is True
     # Simulate a checkpoint/log produced before the new metrics existed.
     with (out / "train_log.csv").open(newline="") as stream:
         reader = csv.DictReader(stream)
@@ -130,7 +136,8 @@ def test_train_logs_checkpoints_and_resumes(tmp_path):
         writer = csv.DictWriter(stream, fieldnames=old_fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(old_rows)
-    train(small_cfg(tmp_path, iterations=5), resume=out / "latest.pt", log=lambda *_: None)
+    train(small_cfg(tmp_path, iterations=5, action_masking=False),
+          resume=out / "latest.pt", log=lambda *_: None)
     rows = list(csv.DictReader((out / "train_log.csv").open()))
     assert [int(r["iteration"]) for r in rows] == [0, 1, 2, 3, 4]
     assert all(float(r["mean_slowdown"]) >= 1 for r in rows)
@@ -145,6 +152,7 @@ def test_train_logs_checkpoints_and_resumes(tmp_path):
     )
     network, restored = network_from_checkpoint(load_checkpoint(out / "latest.pt"))
     assert restored.num_slots == 3 and restored.hidden_sizes == (20,)
+    assert restored.action_masking is network.action_masking is True
     env = DeepRMEnv(SMALL_GEN.cluster, EnvConfig(3, 6, 6, 80))
     env.reset(build_jobsets(restored, "val", 1)[0])
     assert 0 <= NetworkPolicy(network)(env) < env.n_actions

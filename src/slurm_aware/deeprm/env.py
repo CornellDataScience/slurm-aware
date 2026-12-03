@@ -237,6 +237,12 @@ class DeepRMEnv:
             if job is not None and self.backend.fits(job)
         ]
 
+    def action_mask(self) -> np.ndarray:
+        """Valid policy actions: NOP always, plus visible jobs that fit now."""
+        mask = np.zeros(self.n_actions, dtype=bool)
+        mask[[VOID, *self.fitting_slots()]] = True
+        return mask
+
     def slowdowns(self, include_unfinished: bool = False) -> list[float]:
         """Admitted jobs' slowdowns; unfinished ones optionally as (now - arrival) / duration,
         a lower bound, so truncated episodes are not flattered by leaving them out."""

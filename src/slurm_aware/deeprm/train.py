@@ -46,7 +46,7 @@ from slurm_aware.deeprm.env import (
 )
 from slurm_aware.deeprm.generator import GeneratorConfig, JobTraceGenerator, jobset_seed
 from slurm_aware.deeprm.jobs import Job
-from slurm_aware.deeprm.policy import NetworkPolicy, PolicyNetwork, sample_actions
+from slurm_aware.deeprm.policy import NetworkPolicy, PolicyNetwork, mask_logits, sample_actions
 
 CHECKPOINT_VERSION = 1
 _ROLLOUT_STREAM = 1000  # SeedSequence spawn-key tag for action sampling, apart from jobsets
@@ -71,6 +71,7 @@ class TrainConfig:
     # Network
     hidden_sizes: tuple[int, ...] = (20,)
     activation: str = "relu"
+    action_masking: bool = True
     # REINFORCE
     episodes_per_jobset: int = 20
     iterations: int = 1000
@@ -109,7 +110,9 @@ def build_jobsets(cfg: TrainConfig, split: str, count: int) -> list[list[Job]]:
 
 
 def build_network(cfg: TrainConfig, env: DeepRMEnv) -> PolicyNetwork:
-    return PolicyNetwork(env.observation_size, env.n_actions, cfg.hidden_sizes, cfg.activation)
+    return PolicyNetwork(
+        env.observation_size, env.n_actions, cfg.hidden_sizes, cfg.activation, cfg.action_masking
+    )
 
 
 def discounted_returns(rewards: Sequence[float], gamma: float) -> np.ndarray:
@@ -135,13 +138,18 @@ def collect_episodes(
 ) -> list[dict]:
     """Run len(envs) episodes of one jobset in lockstep, batching the policy forward pass."""
     current = [env.reset(jobs)[0] for env in envs]
-    episodes = [{"obs": [], "actions": [], "rewards": []} for _ in envs]
+    episodes = [{"obs": [], "actions": [], "rewards": [], "masks": []} for _ in envs]
     active = [i for i, env in enumerate(envs) if not env.done]
     while active:
-        actions = sample_actions(network.probabilities(np.stack([current[i] for i in active])), rng)
-        for i, action in zip(active, actions.tolist()):
+        masks = np.stack([envs[i].action_mask() for i in active])
+        probs = network.probabilities(
+            np.stack([current[i] for i in active]), masks if network.action_masking else None
+        )
+        actions = sample_actions(probs, rng)
+        for i, action, mask in zip(active, actions.tolist(), masks):
             episodes[i]["obs"].append(current[i])
             episodes[i]["actions"].append(action)
+            episodes[i]["masks"].append(mask)
             current[i], reward, *_ = envs[i].step(action)
             episodes[i]["rewards"].append(reward)
         active = [i for i in active if not envs[i].done]
@@ -166,15 +174,19 @@ def accumulate_gradient(
     advantages = np.concatenate([r - baseline[: len(r)] for r in returns] or [np.zeros(0)])
     actions = np.concatenate([np.asarray(e["actions"], dtype=np.int64) for e in episodes])
     observations = [obs for e in episodes for obs in e["obs"]]
+    masks = [mask for e in episodes for mask in e["masks"]] if network.action_masking else None
     entropy = 0.0
     for begin in range(0, len(observations), _GRAD_CHUNK):
         end = begin + _GRAD_CHUNK
         logits = network(torch.from_numpy(np.stack(observations[begin:end])))
+        if masks is not None:
+            logits = mask_logits(logits, np.stack(masks[begin:end]))
         log_probs = torch.log_softmax(logits, dim=-1)
         chosen = log_probs.gather(1, torch.from_numpy(actions[begin:end])[:, None])[:, 0]
         adv = torch.from_numpy(advantages[begin:end]).float()
         (-(chosen * adv).sum()).backward()
-        entropy -= float((log_probs.exp() * log_probs).sum().detach())
+        finite_log_probs = log_probs.masked_fill(~torch.isfinite(log_probs), 0.0)
+        entropy -= float((log_probs.exp() * finite_log_probs).sum().detach())
     totals = [float(r[0]) if len(r) else 0.0 for r in returns]
     return len(observations), {
         "mean_return": float(np.mean(totals)),
@@ -290,6 +302,7 @@ def load_checkpoint(path: str | Path) -> dict:
 
 def config_from_checkpoint(state: Mapping) -> TrainConfig:
     raw = dict(state["train_config"])
+    raw.setdefault("action_masking", False)
     for key in ("train_loads", "hidden_sizes"):
         raw[key] = tuple(raw[key])
     return TrainConfig(**raw)
@@ -495,6 +508,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--max-time", type=int, default=d.max_time)
     parser.add_argument("--hidden-sizes", type=int, nargs="+", default=list(d.hidden_sizes))
     parser.add_argument("--activation", default=d.activation)
+    parser.add_argument("--action-masking", action=argparse.BooleanOptionalAction,
+                        default=d.action_masking, help="Exclude empty and non-fitting slots")
     parser.add_argument("--episodes-per-jobset", type=int, default=d.episodes_per_jobset)
     parser.add_argument("--iterations", type=int, default=d.iterations)
     parser.add_argument("--lr", type=float, default=d.lr)
@@ -526,6 +541,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_time=args.max_time,
             hidden_sizes=tuple(args.hidden_sizes),
             activation=args.activation,
+            action_masking=args.action_masking,
             episodes_per_jobset=args.episodes_per_jobset,
             iterations=args.iterations,
             lr=args.lr,
