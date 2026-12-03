@@ -12,9 +12,9 @@
     --rule: #dcdad2;
     --free: #eceae3;
     --bg: #fbfaf6;
-    --start: #2a78d6;
-    --held: #c4561d;
-    --idle: #b5b3aa;
+    --start: #55534d;
+    --held: #b23a2b;
+    --idle: #d3d0c6;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
@@ -25,89 +25,130 @@
     font: 14px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
   }
   main { max-width: 1200px; margin: 0 auto; padding: 18px 16px 40px; }
-  h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0; }
   h2 {
-    font-size: 13px; font-weight: 600; margin: 26px 0 8px;
+    font-size: 13px; font-weight: 600; margin: 24px 0 8px;
     padding-bottom: 4px; border-bottom: 1px solid var(--rule);
   }
   h2 small { font-weight: 400; color: var(--muted); margin-left: 6px; }
-  .mono, td.n, .stats b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .mono, td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .meta { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-top: 2px; }
-  .stats { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 12px; font-size: 13px; }
-  .stats span { color: var(--muted); }
-  .stats b { color: var(--ink); font-weight: 500; margin-left: 4px; }
-  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
-  .controls input[type=range] { flex: 1 1 260px; accent-color: var(--ink); }
-  button {
+  .lede { max-width: 780px; margin: 10px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--rule); }
+  td { padding: 3px 10px 3px 0; border-bottom: 1px solid #ecebe5; white-space: nowrap; }
+  th.n, td.n { text-align: right; }
+  td.why { white-space: normal; color: var(--muted); }
+  table.summary { width: auto; margin-top: 14px; }
+  table.summary td:first-child { color: var(--muted); }
+  table.summary td.n { text-align: left; padding-right: 18px; }
+  .bar {
+    position: sticky; top: 0; z-index: 2; background: var(--bg);
+    border-bottom: 1px solid var(--rule); padding: 8px 0 6px; margin-top: 18px;
+  }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+  .controls input[type=range] { flex: 1 1 240px; accent-color: var(--ink); }
+  button, select {
     font: inherit; font-size: 12px; color: var(--ink); background: transparent;
     border: 1px solid var(--rule); border-radius: 2px; padding: 2px 8px; cursor: pointer;
   }
-  button:hover { border-color: var(--muted); }
+  button:hover, select:hover { border-color: var(--muted); }
+  button#play { min-width: 58px; }
   .key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .key i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; }
   canvas { display: block; }
   .hint { font-size: 12px; color: var(--muted); min-height: 18px; margin-top: 4px; font-family: var(--mono); }
-  .outcome { font-size: 14px; margin: 4px 0 10px; }
+  .outcome { font-size: 15px; margin: 14px 0 0; max-width: 900px; min-height: 44px; }
+  .outcome b { font-weight: 600; }
   .outcome .held { color: var(--held); }
+  .outcome .sub { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .scroll { overflow-x: auto; }
-  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px; }
-  @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--rule); }
-  td { padding: 3px 8px 3px 0; border-bottom: 1px solid #ecebe5; white-space: nowrap; }
-  th.n, td.n { text-align: right; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px; }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
   tr.chosen td { font-weight: 600; }
+  tr.chosen td:first-child { box-shadow: inset 2px 0 0 var(--ink); padding-left: 6px; }
   tr.empty td { color: var(--faint); }
-  tr:hover td { background: #f3f1ea; }
+  tr.hl td { background: #f1efe7; }
+  td.no { color: var(--muted); }
   .sw { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -1px; }
-  .note { font-size: 12px; color: var(--muted); max-width: 760px; }
-  .probtext { font-size: 12px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
+  .note { font-size: 12px; color: var(--muted); max-width: 780px; }
+  details { margin-top: 26px; border-top: 1px solid var(--rule); padding-top: 8px; }
+  details + details { margin-top: 12px; }
+  details[open] > summary { margin-bottom: 8px; }
+  summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  summary small { font-weight: 400; color: var(--muted); margin-left: 6px; }
 </style>
 </head>
 <body>
 <main>
   <h1 id="title"></h1>
   <div class="meta" id="meta"></div>
-  <div class="stats" id="stats"></div>
+  <p class="lede" id="lede"></p>
+  <table class="summary" id="summary"></table>
 
-  <h2>Decisions <small>click or drag to move; arrow keys step, shift+arrow jumps 10</small></h2>
-  <canvas id="strip"></canvas>
-  <div class="controls">
-    <button id="prev">&larr; prev</button>
-    <button id="next">next &rarr;</button>
-    <button id="nextHeld">next held-back job</button>
-    <input type="range" id="slider" min="0" value="0">
-    <span class="mono" id="pos"></span>
+  <div class="bar">
+    <div class="controls">
+      <button id="play">play</button>
+      <select id="speed" title="playback speed">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+      <button id="prev">&larr; prev</button>
+      <button id="next">next &rarr;</button>
+      <button id="nextHeld">next held back</button>
+      <input type="range" id="slider" min="0" value="0">
+      <span class="mono" id="pos"></span>
+    </div>
+    <canvas id="strip"></canvas>
   </div>
   <div class="key">
+    <span>each mark is one decision:</span>
     <span><i style="background:var(--start)"></i>started a job</span>
-    <span><i style="background:var(--idle)"></i>time advanced, nothing fit</span>
-    <span><i style="background:var(--held)"></i>time advanced although a job fit</span>
-    <span><i style="background:var(--ink);height:2px;vertical-align:3px"></i><span id="lineLabel">p(time advances)</span></span>
+    <span><i style="background:var(--idle)"></i>waited, nothing fit</span>
+    <span><i style="background:var(--held)"></i>waited although a job fit (held back)</span>
+    <span id="lineKey"><i style="background:var(--ink);height:2px;vertical-align:3px"></i><span id="lineLabel"></span></span>
+    <span>space plays, arrow keys step</span>
   </div>
 
-  <h2 id="stepTitle"></h2>
   <div class="outcome" id="outcome"></div>
-  <div class="scroll"><canvas id="obs"></canvas></div>
-  <div class="hint" id="obsHint"></div>
 
   <div class="cols">
-    <div>
-      <h2 id="probTitle">Action probabilities</h2>
-      <svg id="probs" width="100%" height="170"></svg>
-      <div class="probtext" id="probText"></div>
-    </div>
-    <div>
-      <h2>Visible jobs</h2>
-      <div class="scroll"><table id="slots"></table></div>
-    </div>
+    <section>
+      <h2 id="nowTitle"></h2>
+      <canvas id="now"></canvas>
+      <div class="key" id="typeKey"></div>
+    </section>
+    <section>
+      <h2 id="queueTitle">Waiting jobs</h2>
+      <div class="scroll"><table id="queue"></table></div>
+    </section>
   </div>
 
-  <h2>Jobs <small id="ganttSub">thin line = waiting, bar = running; the shaded area is still in the future</small></h2>
-  <canvas id="gantt"></canvas>
-  <div class="hint" id="ganttHint"></div>
+  <h2 id="aheadTitle"></h2>
+  <div class="scroll"><canvas id="ahead"></canvas></div>
+  <div class="hint" id="aheadHint"></div>
 
-  <p class="note" id="notes"></p>
+  <section id="probSection">
+    <h2 id="probTitle"></h2>
+    <svg id="probs" width="100%" height="150"></svg>
+    <div class="hint" id="probText"></div>
+  </section>
+
+  <details id="wholeRun">
+    <summary>Whole run <small id="ganttSub">top: resources in use; below: one row per job, thin line = waiting, bar = running</small></summary>
+    <div><canvas id="usage"></canvas></div>
+    <div><canvas id="gantt"></canvas></div>
+    <div class="hint" id="ganttHint"></div>
+  </details>
+
+  <details id="modelInput">
+    <summary>Model input <small>the exact grid the network sees at this decision</small></summary>
+    <div class="scroll"><canvas id="obs"></canvas></div>
+    <div class="hint" id="obsHint"></div>
+    <p class="note" id="notes"></p>
+  </details>
 </main>
 
 <script type="application/json" id="trace">__TRACE_JSON__</script>
@@ -121,18 +162,56 @@
   const css = getComputedStyle(document.documentElement);
   const C = name => css.getPropertyValue(name).trim();
   const INK = C("--ink"), MUTED = C("--muted"), FAINT = C("--faint"), RULE = C("--rule");
-  const FREE = C("--free"), BG = C("--bg");
+  const FREE = C("--free"), BG = C("--bg"), MONO = C("--mono");
   const KIND = { start: C("--start"), held: C("--held"), idle: C("--idle") };
-  const PAL = ["#4e79a7", "#e8853a", "#59a14f", "#d6544f", "#6fb2ac", "#d8b13c",
-               "#a87aa0", "#e898a2", "#94705a", "#7d9cc4", "#c26a8d", "#8fbf6f"];
-  const color = id => id === -2 ? FAINT : PAL[((id % PAL.length) + PAL.length) % PAL.length];
   const jobs = new Map(T.jobs.map(j => [j.id, j]));
   const fmt = (x, d = 2) => (x === null || x === undefined) ? "–" : Number(x).toFixed(d);
+  const pct = p => `${Math.round(p * 100)}%`;
   const isDeep = meta.policy === "deeprm";
+  const hasProbs = steps.some(s => s.probs);
+  const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  let cur = 0, hover = null;
+  // ---- names and colors -----------------------------------------------------
+  const RES_NAMES = { cpu: ["CPU", "CPUs"], gpu: ["GPU", "GPUs"], mem: ["memory unit", "memory units"],
+                      memory: ["memory unit", "memory units"] };
+  const RES_SHORT = { cpu: "CPU", gpu: "GPU", mem: "Mem", memory: "Mem" };
+  const resName = (r, n) => {
+    const k = T.resources[r], names = RES_NAMES[k];
+    return names ? names[n === 1 ? 0 : 1] : `${k} unit${n === 1 ? "" : "s"}`;
+  };
+  const resShort = r => RES_SHORT[T.resources[r]] || T.resources[r];
+  const resRow = r => {
+    const k = T.resources[r];
+    return k === "mem" || k === "memory" ? "Memory" : (RES_NAMES[k] ? RES_NAMES[k][1] : k);
+  };
+  const needs = d => {
+    const parts = d.map((u, r) => u ? `${u} ${resName(r, u)}` : null).filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]
+                            : (parts[0] || "nothing");
+  };
+  const TYPE_NAMES = { small_interactive: "small interactive", cpu_batch: "CPU batch",
+                       mem_analytics: "memory analytics", gpu_train: "GPU training" };
+  const TYPE_COLORS = { small_interactive: "#a3bdd8", cpu_batch: "#4e79a7",
+                        mem_analytics: "#6a9a52", gpu_train: "#d08b35" };
+  const EXTRA = ["#8c6d9e", "#b8a04a", "#5f9e99", "#a0675a", "#7f8c99"];
+  const types = [...new Set(T.jobs.map(j => j.type || "job"))];
+  types.sort((a, b) => Object.keys(TYPE_COLORS).indexOf(a) - Object.keys(TYPE_COLORS).indexOf(b));
+  const typeColor = {};
+  let extra = 0;
+  types.forEach(t => { typeColor[t] = TYPE_COLORS[t] || EXTRA[extra++ % EXTRA.length]; });
+  const typeName = t => TYPE_NAMES[t] || String(t || "job").replace(/_/g, " ");
+  const color = id => {
+    if (id === -2) return FAINT;
+    const j = jobs.get(id);
+    return j ? typeColor[j.type || "job"] : FAINT;
+  };
+  // Dark text on light fills, white on dark ones.
+  const textOn = hex => {
+    const v = parseInt(hex.slice(1), 16), r = v >> 16, g = (v >> 8) & 255, b = v & 255;
+    return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? INK : "#ffffff";
+  };
 
-  // Index of the decision that started each job, for jumping from the timeline.
+  // ---- derived per-step facts -------------------------------------------------
   const startStep = new Map();
   steps.forEach((s, i) => { if (s.started !== null) startStep.set(s.started, i); });
   const kind = s => s.started !== null ? "start" : (s.withheld ? "held" : "idle");
@@ -142,65 +221,119 @@
     for (let a = 1; a <= M; a++) if (!s.fitting.includes(a)) p += s.probs[a];
     return p;
   };
+  const freeCache = new Map();
+  function free(s) {  // free[r][t], units free t steps from now
+    if (freeCache.has(s)) return freeCache.get(s);
+    const f = s.cluster.map((g, r) => {
+      const out = new Array(L).fill(0);
+      for (let u = 0; u < caps[r]; u++) for (let t = 0; t < L; t++) if (g[u * L + t] === -1) out[t]++;
+      return out;
+    });
+    freeCache.set(s, f);
+    return f;
+  }
+  // Why a waiting job cannot start now: the first resource and timestep that run short.
+  function blocker(s, job) {
+    if (job.duration > L) return `runs longer than the ${L}-step window`;
+    const f = free(s);
+    for (let t = 0; t < job.duration; t++) for (let r = 0; r < R; r++) {
+      if (f[r][t] < job.demand[r]) {
+        const d = job.demand[r];
+        return t === 0
+          ? `needs ${d} ${resName(r, d)}, ${f[r][t]} free`
+          : `needs ${d} ${resName(r, d)} until t = ${s.time + job.duration}, only ${f[r][t]} free at t = ${s.time + t}`;
+      }
+    }
+    return null;
+  }
 
+  // ---- canvas helpers -------------------------------------------------------
   function canvas2d(el, w, h) {
     const d = window.devicePixelRatio || 1;
-    el.width = Math.round(w * d); el.height = Math.round(h * d);
-    el.style.width = w + "px"; el.style.height = h + "px";
+    if (el.width !== Math.round(w * d) || el.height !== Math.round(h * d)) {
+      el.width = Math.round(w * d); el.height = Math.round(h * d);
+      el.style.width = w + "px"; el.style.height = h + "px";
+    }
     const g = el.getContext("2d");
     g.setTransform(d, 0, 0, d, 0, 0);
     g.clearRect(0, 0, w, h);
     return g;
   }
   const width = el => el.parentElement.clientWidth;
-  const resLabel = r => T.resources[r];
-  const demandText = d => d.map((u, r) => `${resLabel(r)} ${u}`).join(", ");
+  const ease = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+
+  let cur = 0, hover = null, anim = null, playing = false, timer = null;
 
   // ---- header ---------------------------------------------------------------
+  const policyName = { deeprm: "DeepRM", sjf: "shortest job first", fifo: "first in, first out",
+                       packer: "Packer", tetris: "Tetris*", random: "random" }[meta.policy]
+                     || meta.policy || "policy";
+  const lastEvent = Math.max(1, ...T.jobs.map(j => Math.max(j.arrival, j.finish ?? 0)),
+                             ...steps.map(s => s.time));
+  const clipped = T.summary.timesteps > lastEvent * 1.5;
+  const tEnd = clipped ? Math.ceil(lastEvent * 1.1) + 1 : Math.max(T.summary.timesteps, lastEvent);
+
   function header() {
-    const name = { deeprm: "DeepRM", sjf: "SJF", fifo: "FIFO", packer: "Packer",
-                   tetris: "Tetris*", random: "Random" }[meta.policy] || meta.policy || "policy";
-    document.title = `${name} trace, jobset ${meta.jobset ?? ""}`;
+    const short = { deeprm: "DeepRM", sjf: "SJF", fifo: "FIFO" }[meta.policy] || policyName;
+    document.title = `${short} trace, jobset ${meta.jobset ?? ""}`;
     document.getElementById("title").textContent =
-      `${name} on test jobset ${meta.jobset ?? "?"} at ${Math.round((meta.load ?? 0) * 100)}% load`;
+      `How the ${policyName}${isDeep ? " model" : " scheduler"} handled ${T.jobs.length} jobs ` +
+      `at ${Math.round((meta.load ?? 0) * 100)}% load`;
     document.getElementById("meta").textContent = [
-      meta.checkpoint, meta.regime && `${meta.regime} arrivals`, `seed ${meta.seed}`,
-      isDeep ? (meta.greedy ? "argmax actions" : "sampled actions") : null,
-      `${T.jobs.length} jobs`,
+      meta.checkpoint, `test jobset ${meta.jobset ?? "?"}`, meta.regime && `${meta.regime} arrivals`,
+      `seed ${meta.seed}`, isDeep ? (meta.greedy ? "argmax actions" : "sampled actions") : null,
     ].filter(Boolean).join("  ·  ");
+    const capText = needs(caps);
+    document.getElementById("lede").textContent =
+      `The cluster has ${capText}. Jobs arrive over time and wait in a queue. At each decision ` +
+      `the scheduler either starts one waiting job, which it can only do if enough of every ` +
+      `resource stays free for the job's whole run, or waits, which moves time forward to the next ` +
+      `arrival or finish. The scheduler sees the first ${M} jobs in the queue; the rest are only a count.`;
+
     const s = T.summary;
-    const util = Object.entries(s.utilization).map(([r, u]) => `${r} ${Math.round(u * 100)}%`).join(" ");
-    const items = [
-      ["mean slowdown", fmt(s.mean_slowdown, 3)],
-      ["p95 wait", fmt(s.p95_wait, 1)],
-      ["p99 wait", fmt(s.p99_wait, 1)],
-      ["utilization", util],
-      ["decisions", s.decisions],
-      ["held back", `${s.withheld}`],
-      ["ended at t", s.timesteps + (s.truncated ? ` (truncated, ${s.unfinished} unfinished)` : "")],
+    const finished = T.jobs.filter(j => j.finish !== null).length;
+    const util = Object.entries(s.utilization)
+      .map(([r, u]) => `${RES_SHORT[r] || r} ${Math.round(u * 100)}%`).join("  ");
+    const rows = [
+      ["Mean slowdown", fmt(s.mean_slowdown, 2),
+       "time from arrival to finish ÷ run time, averaged over jobs. 1.00 means no job waited."],
+      ["Jobs finished", `${finished} / ${T.jobs.length}`,
+       s.truncated ? `the run hit its ${s.timesteps}-step limit with ${s.unfinished} jobs unfinished` : "every job ran to completion"],
+      ["95th percentile wait", `${fmt(s.p95_wait, 1)} steps`, "95% of jobs waited less than this before starting"],
+      ["Cluster busy", util, `share of each resource in use, averaged over the ${s.timesteps} steps`],
+      ["Decisions", String(s.decisions), "times the scheduler started a job or waited"],
+      ["Held back", String(s.withheld), "times it waited even though a waiting job would have fit"],
     ];
-    document.getElementById("stats").innerHTML =
-      items.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
-    document.getElementById("lineLabel").textContent =
-      isDeep ? "p(time advances)" : "DeepRM's p(time advances) in this state";
+    document.getElementById("summary").innerHTML = rows.map(([k, v, why]) =>
+      `<tr><td>${k}</td><td class="n">${v}</td><td class="why">${why}</td></tr>`).join("");
+
+    document.getElementById("lineLabel").textContent = isDeep
+      ? "model's chance of waiting" : "DeepRM's chance of waiting in this state";
+    if (!hasProbs) document.getElementById("lineKey").style.display = "none";
     document.getElementById("slider").max = Math.max(0, N - 1);
+    document.getElementById("typeKey").innerHTML = types.map(t =>
+      `<span><i style="background:${typeColor[t]}"></i>${typeName(t)}</span>`).join("") +
+      `<span><i style="background:${FREE};outline:1px solid ${RULE}"></i>free</span>`;
+    document.getElementById("aheadTitle").innerHTML =
+      `Reserved resources, next ${L} steps <small>one row per unit, one column per step; ` +
+      `a job holds its units from now until it finishes</small>`;
     if (clipped) {
       document.getElementById("ganttSub").textContent +=
-        `. The episode was truncated at t = ${s.timesteps}; the axis stops at ${tEnd} and ` +
+        `. The run was cut off at t = ${s.timesteps}; the axis stops at ${tEnd} and ` +
         `lines reaching the right edge are jobs that never started`;
     }
     document.getElementById("notes").textContent =
-      "p(time advances) adds the wait action and every action that cannot start a job (an empty " +
-      "slot or a job that does not fit), since the simulator treats those as waiting. " +
-      "Several decisions can share a timestep: starting a job keeps time frozen. " +
-      "The observation grid is the network input: one row per resource, the cluster for the next " +
-      `${L} timesteps, then each slot's demand over its duration, then the backlog count. ` +
-      "Waits are in timesteps; unfinished jobs count with their slowdown so far.";
+      "One row per resource unit: the cluster for the next " +
+      `${L} steps, then each visible job's demand over its duration (slots 1–${M}), then the backlog ` +
+      "count. The chance of waiting adds the wait action and every action that cannot start a job " +
+      "(an empty slot or a job that does not fit), since the simulator treats those as waiting. " +
+      "Several decisions can share a timestep: starting a job keeps time frozen.";
+    if (!hasProbs) document.getElementById("probSection").style.display = "none";
   }
 
   // ---- decision strip -------------------------------------------------------
   const strip = document.getElementById("strip");
-  const STRIP_H = 74, BAND = 14, LINE_TOP = 22;
+  const STRIP_H = 46, BAND = 12, LINE_TOP = 17;
   function drawStrip() {
     const W = width(strip), g = canvas2d(strip, W, STRIP_H);
     const dx = W / Math.max(N, 1), gap = dx > 3 ? 1 : 0;
@@ -208,22 +341,22 @@
       g.fillStyle = KIND[kind(s)];
       g.fillRect(i * dx, 0, Math.max(1, dx - gap), BAND);
     });
-    const lh = STRIP_H - LINE_TOP - 2;
-    g.strokeStyle = RULE; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, LINE_TOP + 0.5); g.lineTo(W, LINE_TOP + 0.5);
-    g.moveTo(0, LINE_TOP + lh + 0.5); g.lineTo(W, LINE_TOP + lh + 0.5); g.stroke();
-    g.fillStyle = FAINT; g.font = "10px " + C("--mono");
-    g.fillText("1", 2, LINE_TOP + 10); g.fillText("0", 2, LINE_TOP + lh - 2);
-    g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath();
-    let open = false;
-    steps.forEach((s, i) => {
-      const p = pAdvance(s);
-      if (p === null) { open = false; return; }
-      const x = (i + 0.5) * dx, y = LINE_TOP + (1 - p) * lh;
-      open ? g.lineTo(x, y) : g.moveTo(x, y);
-      open = true;
-    });
-    g.stroke();
+    if (hasProbs) {
+      const lh = STRIP_H - LINE_TOP - 2;
+      g.strokeStyle = RULE; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, LINE_TOP + 0.5); g.lineTo(W, LINE_TOP + 0.5);
+      g.moveTo(0, LINE_TOP + lh + 0.5); g.lineTo(W, LINE_TOP + lh + 0.5); g.stroke();
+      g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath();
+      let open = false;
+      steps.forEach((s, i) => {
+        const p = pAdvance(s);
+        if (p === null) { open = false; return; }
+        const x = (i + 0.5) * dx, y = LINE_TOP + (1 - p) * lh;
+        open ? g.lineTo(x, y) : g.moveTo(x, y);
+        open = true;
+      });
+      g.stroke();
+    }
     const x = (cur + 0.5) * dx;
     g.fillStyle = INK; g.fillRect(Math.round(x) - 1, 0, 2, STRIP_H);
   }
@@ -232,23 +365,357 @@
     return Math.min(N - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * N)));
   }
   let dragging = false;
-  strip.addEventListener("pointerdown", e => { dragging = true; strip.setPointerCapture(e.pointerId); go(stripStep(e)); });
+  strip.addEventListener("pointerdown", e => { dragging = true; strip.setPointerCapture(e.pointerId); pause(); go(stripStep(e)); });
   strip.addEventListener("pointermove", e => { if (dragging) go(stripStep(e)); });
   strip.addEventListener("pointerup", () => { dragging = false; });
   strip.style.cursor = "pointer";
 
-  // ---- job timeline ---------------------------------------------------------
-  const gantt = document.getElementById("gantt");
+  // ---- cluster now: one box per unit ---------------------------------------
+  // Outside an animation this shows step `cur` before its decision, with the job it is
+  // about to start drawn faintly. During one, it fades between two consecutive steps.
+  const nowEl = document.getElementById("now");
+  let nowHits = [];
+  function drawNow(k) {
+    const a = anim ? steps[anim.from] : steps[cur];
+    const b = anim ? steps[anim.to] : steps[cur + 1];
+    const preview = !anim && a.started !== null && b ? a.started : null;
+    const W = width(nowEl), LBL = 78, CNT = 64;
+    const maxCap = Math.max(...caps);
+    const box = Math.max(10, Math.min(30, Math.floor((W - LBL - CNT) / maxCap) - 3));
+    const step = box + 3, ROW = box + 16;
+    const H = R * ROW + 4;
+    const g = canvas2d(nowEl, W, H);
+    nowHits = [];
+    g.textBaseline = "middle";
+    for (let r = 0; r < R; r++) {
+      const y = r * ROW + 2;
+      g.font = "12px Helvetica Neue, Helvetica, Arial, sans-serif";
+      g.fillStyle = INK; g.textAlign = "left";
+      g.fillText(resRow(r), 0, y + box / 2);
+      let used = 0;
+      for (let u = 0; u < caps[r]; u++) {
+        const x = LBL + u * step;
+        const o0 = a.cluster[r][u * L];
+        const o1 = anim ? b.cluster[r][u * L] : o0;
+        g.fillStyle = FREE; g.fillRect(x, y, box, box);
+        let id = o1, alpha = 1;
+        if (anim && o0 !== o1) {
+          if (o1 === -1) { id = o0; alpha = 1 - k; } else { alpha = k; }
+        }
+        if (id !== -1) {
+          g.globalAlpha = alpha; g.fillStyle = color(id); g.fillRect(x, y, box, box);
+          if (box >= 16 && id >= 0) {
+            g.fillStyle = textOn(color(id)); g.textAlign = "center";
+            g.font = `${box >= 22 ? 10 : 9}px ${MONO}`;
+            g.fillText(String(id), x + box / 2, y + box / 2 + 0.5);
+          }
+          g.globalAlpha = 1;
+        } else if (preview !== null && b.cluster[r][u * L] === preview) {
+          g.globalAlpha = 0.35; g.fillStyle = color(preview); g.fillRect(x, y, box, box);
+          g.globalAlpha = 1;
+          g.setLineDash([2, 2]); g.strokeStyle = INK; g.lineWidth = 1;
+          g.strokeRect(x + 0.5, y + 0.5, box - 1, box - 1); g.setLineDash([]);
+        }
+        if ((anim ? (k < 0.5 ? o0 : o1) : o0) !== -1) used++;
+        if (hover !== null && id === hover) {
+          g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(x - 1, y - 1, box + 2, box + 2);
+        }
+        nowHits.push({ x, y, w: box, h: box, r, u });
+      }
+      g.textAlign = "right"; g.fillStyle = MUTED; g.font = `11px ${MONO}`;
+      g.fillText(`${used}/${caps[r]} used`, W - 2, y + box / 2);
+    }
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
+    const t = anim ? Math.floor(a.time + k * (b.time - a.time)) : a.time;
+    document.getElementById("nowTitle").innerHTML =
+      `Cluster at t = ${t} <small>one box per unit, labelled with the job using it</small>`;
+  }
+  function nowJob(e) {
+    const s = steps[cur], rr = nowEl.getBoundingClientRect();
+    const x = e.clientX - rr.left, y = e.clientY - rr.top;
+    for (const h of nowHits) {
+      if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) {
+        const id = s.cluster[h.r][h.u * L];
+        return id >= 0 ? id : null;
+      }
+    }
+    return null;
+  }
+  nowEl.addEventListener("mousemove", e => setHover(nowJob(e)));
+  nowEl.addEventListener("mouseleave", () => setHover(null));
+
+  // ---- reserved resources over the lookahead --------------------------------
+  const ahead = document.getElementById("ahead");
+  let aheadGeo = null;
+  function drawAhead(k) {
+    const a = anim ? steps[anim.from] : steps[cur];
+    const b = anim ? steps[anim.to] : steps[cur + 1];
+    const LBL = 78, RGAP = 9, TOP = 4, AX = 18;
+    const cw = Math.max(10, Math.min(48, Math.floor((width(ahead) - LBL - 4) / L)));
+    const ch = 11;
+    const rowsH = caps.reduce((s, c) => s + c, 0) * ch + RGAP * (R - 1);
+    const W = LBL + L * cw + 4, H = TOP + rowsH + AX;
+    const g = canvas2d(ahead, W, H);
+    const rowY = []; let y = TOP;
+    for (let r = 0; r < R; r++) { rowY.push(y); y += caps[r] * ch + RGAP; }
+    aheadGeo = { LBL, cw, ch, rowY };
+
+    // Advancing time slides the old grid left by the time skipped; starting a job fades it in.
+    const advancing = anim && a.started === null;
+    const src = anim ? (advancing ? a : b) : a;
+    const shift = advancing ? k * Math.min(b.time - a.time, L + 1) : 0;
+    const appearing = anim && !advancing ? a.started : null;
+    const preview = !anim && a.started !== null && b ? a.started : null;
+    const X0 = LBL;
+
+    g.save();
+    g.beginPath(); g.rect(X0, 0, L * cw, H); g.clip();
+    for (let r = 0; r < R; r++) {
+      const grid = src.cluster[r], y0 = rowY[r];
+      const owner = (u, c) => c < L ? grid[u * L + c] : -1;
+      const nextGrid = preview !== null ? b.cluster[r] : null;
+      const cols = L + Math.ceil(shift) + 1;
+      for (let u = 0; u < caps[r]; u++) for (let c = 0; c < cols; c++) {
+        const x = X0 + (c - shift) * cw, yy = y0 + u * ch, id = owner(u, c);
+        if (x + cw < X0 || x > X0 + L * cw) continue;
+        if (id === -1) {
+          g.fillStyle = FREE; g.fillRect(x + 0.5, yy + 0.5, cw - 1, ch - 1);
+          if (nextGrid && c < L && nextGrid[u * L + c] === preview) {
+            g.globalAlpha = 0.35; g.fillStyle = color(preview); g.fillRect(x, yy, cw, ch); g.globalAlpha = 1;
+          }
+          continue;
+        }
+        g.globalAlpha = id === appearing ? k : 1;
+        g.fillStyle = color(id); g.fillRect(x, yy, cw, ch);
+        g.globalAlpha = 1;
+      }
+      // Separate neighbouring jobs, then label each job block once.
+      g.strokeStyle = BG; g.lineWidth = 1; g.beginPath();
+      for (let u = 0; u < caps[r]; u++) for (let c = 0; c < cols; c++) {
+        const id = owner(u, c); if (id === -1) continue;
+        const x = X0 + (c - shift) * cw, yy = y0 + u * ch;
+        const right = owner(u, c + 1), down = u + 1 < caps[r] ? owner(u + 1, c) : -1;
+        if (right !== id && right !== -1) { g.moveTo(x + cw, yy); g.lineTo(x + cw, yy + ch); }
+        if (down !== id && down !== -1) { g.moveTo(x, yy + ch); g.lineTo(x + cw, yy + ch); }
+      }
+      g.stroke();
+      const seen = new Set();
+      g.font = `9px ${MONO}`; g.textBaseline = "middle";
+      for (let c = 0; c < L; c++) for (let u = 0; u < caps[r]; u++) {
+        const id = owner(u, c);
+        if (id < 0 || seen.has(id)) continue;
+        const x = X0 + (c - shift) * cw;
+        if (x < X0 - cw / 2) continue;
+        seen.add(id);
+        if (cw < 14) continue;
+        g.globalAlpha = id === appearing ? k : 1;
+        g.fillStyle = textOn(color(id));
+        g.fillText(String(id), Math.max(x, X0) + 2, y0 + u * ch + ch / 2 + 0.5);
+        g.globalAlpha = 1;
+      }
+      g.textBaseline = "alphabetic";
+      if (hover !== null) {
+        g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath();
+        for (let u = 0; u < caps[r]; u++) for (let c = 0; c < L; c++) {
+          if (owner(u, c) !== hover) continue;
+          const x = X0 + (c - shift) * cw, yy = y0 + u * ch;
+          if (owner(u, c - 1) !== hover) { g.moveTo(x, yy); g.lineTo(x, yy + ch); }
+          if (owner(u, c + 1) !== hover) { g.moveTo(x + cw, yy); g.lineTo(x + cw, yy + ch); }
+          if (u === 0 || owner(u - 1, c) !== hover) { g.moveTo(x, yy); g.lineTo(x + cw, yy); }
+          if (u + 1 >= caps[r] || owner(u + 1, c) !== hover) { g.moveTo(x, yy + ch); g.lineTo(x + cw, yy + ch); }
+        }
+        g.stroke();
+      }
+    }
+    // Time axis in absolute steps, moving with the grid.
+    const axY = TOP + rowsH + 2;
+    g.fillStyle = MUTED; g.font = `10px ${MONO}`; g.textAlign = "center";
+    const t0 = src.time, every = L > 30 ? 10 : 5;
+    for (let t = Math.ceil(t0 / every) * every; t <= t0 + L + shift + 1; t += every) {
+      const x = X0 + (t - t0 - shift) * cw;
+      g.fillRect(x, axY, 1, 3);
+      g.fillText(String(t), x, axY + 13);
+    }
+    g.restore();
+    g.font = `12px Helvetica Neue, Helvetica, Arial, sans-serif`; g.textAlign = "left";
+    for (let r = 0; r < R; r++) {
+      g.fillStyle = INK; g.textBaseline = "middle";
+      g.fillText(resRow(r), 0, rowY[r] + caps[r] * ch / 2);
+    }
+    g.textBaseline = "alphabetic";
+    g.fillStyle = MUTED; g.font = `10px ${MONO}`; g.fillText("t", 0, axY + 13);
+    g.fillStyle = INK; g.fillRect(X0, TOP - 2, 2, rowsH + 4);
+  }
+  function aheadJob(e) {
+    if (!aheadGeo) return null;
+    const s = steps[cur], rr = ahead.getBoundingClientRect();
+    const x = e.clientX - rr.left, y = e.clientY - rr.top;
+    const { LBL, cw, ch, rowY } = aheadGeo;
+    const c = Math.floor((x - LBL) / cw);
+    if (c < 0 || c >= L) return null;
+    for (let r = 0; r < R; r++) {
+      const u = Math.floor((y - rowY[r]) / ch);
+      if (u >= 0 && u < caps[r]) { const id = s.cluster[r][u * L + c]; return id >= 0 ? id : null; }
+    }
+    return null;
+  }
+  ahead.addEventListener("mousemove", e => setHover(aheadJob(e)));
+  ahead.addEventListener("mouseleave", () => setHover(null));
+
+  // ---- queue table ----------------------------------------------------------
+  function drawQueue() {
+    const s = steps[cur]; if (!s) return;
+    const waiting = s.slots.filter(Boolean).length;
+    document.getElementById("queueTitle").innerHTML =
+      `Waiting jobs <small>${waiting} visible to the scheduler` +
+      (s.backlog ? `, ${s.backlog} more behind them` : "") + `</small>`;
+    const head = `<tr><th>job</th><th>type</th>` +
+      T.resources.map((_, r) => `<th class="n">${resShort(r)}</th>`).join("") +
+      `<th class="n">runs</th><th class="n">waited</th><th>can start now?</th>` +
+      (s.probs ? `<th class="n">${isDeep ? "model" : "DeepRM"}</th>` : "") + `</tr>`;
+    const rows = s.slots.map((j, m) => {
+      if (!j) return "";
+      const a = m + 1, fits = s.fitting.includes(a);
+      const cls = [a === s.action ? "chosen" : "", hover === j.id ? "hl" : ""].join(" ");
+      const why = fits ? "yes" : blocker(s, j);
+      const job = jobs.get(j.id);
+      return `<tr class="${cls}" data-job="${j.id}">` +
+        `<td class="n" style="text-align:left"><span class="sw" style="background:${color(j.id)}"></span>${j.id}</td>` +
+        `<td>${typeName(job && job.type)}</td>` +
+        j.demand.map(d => `<td class="n">${d || "·"}</td>`).join("") +
+        `<td class="n">${j.duration}</td><td class="n">${j.waited}</td>` +
+        `<td class="${fits ? "" : "no"}">${fits ? "yes" : "no: " + why}</td>` +
+        (s.probs ? `<td class="n">${pct(s.probs[a])}</td>` : "") + `</tr>`;
+    }).join("");
+    const span = 5 + R;
+    const waitRow = s.probs || s.action === 0
+      ? `<tr class="${s.action === 0 ? "chosen" : ""}"><td colspan="${span}">wait for the next arrival or finish</td>` +
+        (s.probs ? `<td class="n">${pct(s.probs[0])}</td>` : "") + `</tr>` : "";
+    const empty = waiting ? "" : `<tr class="empty"><td colspan="${span + 1}">no jobs waiting</td></tr>`;
+    const table = document.getElementById("queue");
+    table.innerHTML = head + rows + empty + waitRow;
+    table.querySelectorAll("tr[data-job]").forEach(tr => {
+      tr.addEventListener("mouseenter", () => setHover(Number(tr.dataset.job)));
+      tr.addEventListener("mouseleave", () => setHover(null));
+    });
+  }
+
+  // ---- what happened --------------------------------------------------------
+  function drawText() {
+    const s = steps[cur]; if (!s) return;
+    document.getElementById("pos").textContent = `decision ${cur + 1} / ${N}   t = ${s.time}`;
+    document.getElementById("slider").value = cur;
+    const visible = s.slots.filter(Boolean);
+    const p = s.probs ? s.probs[s.action] : null;
+    const conf = p !== null && isDeep ? ` The model gave this choice ${pct(p)}.` : "";
+    let msg, sub = "";
+    if (s.started !== null) {
+      const j = jobs.get(s.started), slot = s.slots[s.action - 1];
+      msg = `<b>Started job ${s.started}</b> (${typeName(j.type)}) on ${needs(j.demand)} ` +
+            `for ${j.duration} step${j.duration === 1 ? "" : "s"}, finishing at t = ${s.time + j.duration}.`;
+      sub = `It had waited ${slot.waited} step${slot.waited === 1 ? "" : "s"}. ` +
+            `Time stays at t = ${s.time}, so the scheduler can start another job right away.` + conf;
+    } else {
+      const to = s.advanced_to;
+      const end = T.summary.truncated && cur === N - 1 && to >= T.summary.timesteps;
+      const moves = end ? `The run stops at its t = ${to} limit.`
+                        : `Time moves from t = ${s.time} to t = ${to}, the next arrival or finish.`;
+      const picked = s.action > 0
+        ? (s.slots[s.action - 1] ? ` It picked job ${s.slots[s.action - 1].id}, which does not fit, so this counts as waiting.`
+                                 : ` It picked an empty queue position, which counts as waiting.`)
+        : "";
+      if (s.withheld) {
+        const ids = s.fitting.map(a => s.slots[a - 1].id);
+        msg = `<b class="held">Held back:</b> job${ids.length > 1 ? "s" : ""} ${ids.join(", ")} ` +
+              `could have started, but the scheduler waited.`;
+        sub = moves + picked + conf;
+      } else if (!visible.length) {
+        msg = `<b>Waited:</b> no jobs are waiting.`;
+        sub = moves + conf;
+      } else {
+        const ex = visible[0], why = blocker(s, ex);
+        msg = (visible.length === 1 ? `<b>Waited:</b> the one waiting job does not fit`
+                                    : `<b>Waited:</b> none of the ${visible.length} waiting jobs fit`) +
+              (why ? ` (job ${ex.id} ${why})` : "") + `.`;
+        sub = moves + picked + conf;
+      }
+    }
+    document.getElementById("outcome").innerHTML = msg + `<span class="sub">${sub}</span>`;
+  }
+
+  // ---- probabilities --------------------------------------------------------
+  function drawProbs() {
+    const s = steps[cur], svg = document.getElementById("probs");
+    const text = document.getElementById("probText");
+    document.getElementById("probTitle").innerHTML = isDeep
+      ? `What the model preferred <small>chance of picking each option at this decision</small>`
+      : `What DeepRM would have preferred <small>in ${policyName}'s situation, for comparison</small>`;
+    if (!s || !s.probs) { svg.innerHTML = ""; text.textContent = ""; return; }
+    const W = svg.clientWidth || 400, H = 150, top = 16, base = H - 22;
+    const opts = [0];
+    for (let a = 1; a <= M; a++) if (s.slots[a - 1]) opts.push(a);
+    const bw = Math.min(70, W / opts.length);
+    const argmax = s.probs.indexOf(Math.max(...s.probs));
+    let out = `<line x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="${RULE}"/>`;
+    opts.forEach((a, i) => {
+      const p = s.probs[a], h = p * (base - top);
+      const job = a > 0 ? s.slots[a - 1] : null, fits = a > 0 && s.fitting.includes(a);
+      const fill = a === 0 ? MUTED : (fits ? color(job.id) : RULE);
+      const x = i * bw + bw * 0.18, w = bw * 0.64;
+      out += `<rect x="${x}" y="${base - h}" width="${w}" height="${Math.max(h, 0.5)}" fill="${fill}"` +
+             (a === s.action ? ` stroke="${INK}" stroke-width="1.5"` : "") + `/>`;
+      if (p >= 0.005) {
+        out += `<text x="${x + w / 2}" y="${base - h - 4}" text-anchor="middle" font-size="10" ` +
+               `font-family="${MONO}" fill="${MUTED}">${pct(p)}</text>`;
+      }
+      const label = a === 0 ? "wait" : String(job.id);
+      out += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" font-size="11" ` +
+             `font-weight="${a === s.action ? 600 : 400}" fill="${a === s.action ? INK : (a === 0 || fits ? MUTED : FAINT)}">${label}</text>`;
+    });
+    svg.innerHTML = out;
+    const top1 = argmax === 0 ? "wait" : (s.slots[argmax - 1] ? `job ${s.slots[argmax - 1].id}` : "an empty position");
+    text.textContent = `bars are labelled by job; grey bars are jobs that do not fit, and picking one means waiting.  ` +
+      `chance of waiting overall ${pct(pAdvance(s))}` + (isDeep ? "" : `.  DeepRM's top choice: ${top1}`);
+  }
+
+  // ---- whole run: usage + job timeline -------------------------------------
+  const usageEl = document.getElementById("usage"), gantt = document.getElementById("gantt");
+  const wholeRun = document.getElementById("wholeRun");
   const order = [...T.jobs].sort((a, b) => a.arrival - b.arrival || a.id - b.id);
-  // A truncated episode jumps straight to max_time; clip the axis to where things happen.
-  const lastEvent = Math.max(1, ...T.jobs.map(j => Math.max(j.arrival, j.finish ?? 0)),
-                             ...steps.map(s => s.time));
-  const clipped = T.summary.timesteps > lastEvent * 1.5;
-  const tEnd = clipped ? Math.ceil(lastEvent * 1.1) + 1 : Math.max(T.summary.timesteps, lastEvent);
-  const PAD_L = 34, PAD_R = 8, AXIS = 18;
-  const rowH = Math.max(2, Math.min(6, Math.floor(260 / Math.max(order.length, 1))));
+  const PAD_L = 78, PAD_R = 8, AXIS = 18, UROW = 30;
+  const rowH = Math.max(2, Math.min(7, Math.floor(280 / Math.max(order.length, 1))));
+  // Units in use per resource and timestep, from the jobs' start and finish times.
+  const usedOver = caps.map(() => new Array(tEnd + 1).fill(0));
+  T.jobs.forEach(j => {
+    if (j.start === null) return;
+    const stop = Math.min(j.finish ?? tEnd, tEnd);
+    for (let t = j.start; t < stop; t++) j.demand.forEach((d, r) => { usedOver[r][t] += d; });
+  });
   let gx = t => t;
+  function drawUsage() {
+    if (!wholeRun.open) return;
+    const W = width(usageEl), H = R * UROW + 4, g = canvas2d(usageEl, W, H);
+    gx = t => PAD_L + t / tEnd * (W - PAD_L - PAD_R);
+    const now = steps[cur] ? steps[cur].time : 0;
+    for (let r = 0; r < R; r++) {
+      const y0 = r * UROW + 2, h = UROW - 8;
+      g.fillStyle = FREE; g.fillRect(gx(0), y0, gx(tEnd) - gx(0), h);
+      g.fillStyle = "#8f8d85"; g.beginPath(); g.moveTo(gx(0), y0 + h);
+      for (let t = 0; t < tEnd; t++) {
+        const yy = y0 + h - usedOver[r][t] / caps[r] * h;
+        g.lineTo(gx(t), yy); g.lineTo(gx(t + 1), yy);
+      }
+      g.lineTo(gx(tEnd), y0 + h); g.closePath(); g.fill();
+      g.fillStyle = INK; g.font = "12px Helvetica Neue, Helvetica, Arial, sans-serif";
+      g.textBaseline = "middle"; g.fillText(resRow(r), 0, y0 + h / 2);
+      g.fillStyle = FAINT; g.font = `10px ${MONO}`; g.textAlign = "right";
+      g.fillText(String(caps[r]), PAD_L - 6, y0 + 4); g.fillText("0", PAD_L - 6, y0 + h - 3);
+      g.textAlign = "left"; g.textBaseline = "alphabetic";
+    }
+    g.fillStyle = INK; g.fillRect(Math.round(gx(now)) - 1, 0, 2, H);
+  }
   function drawGantt() {
+    if (!wholeRun.open) return;
     const W = width(gantt), H = order.length * rowH + AXIS + 2;
     const g = canvas2d(gantt, W, H);
     gx = t => PAD_L + t / tEnd * (W - PAD_L - PAD_R);
@@ -269,18 +736,20 @@
       g.strokeRect(gx(j.arrival) - 0.5, row * rowH - 1.5, gx(j.finish ?? tEnd) - gx(j.arrival) + 1, rowH + 2);
     }
     const yAxis = order.length * rowH + 1;
-    g.fillStyle = BG; g.globalAlpha = 0.62;
+    g.fillStyle = BG; g.globalAlpha = 0.45;
     g.fillRect(gx(now), 0, W - PAD_R - gx(now), yAxis);
     g.globalAlpha = 1;
     g.fillStyle = INK; g.fillRect(Math.round(gx(now)) - 1, 0, 2, yAxis);
+    g.fillStyle = INK; g.font = "12px Helvetica Neue, Helvetica, Arial, sans-serif";
+    g.fillText("Jobs", 0, 12);
     g.strokeStyle = RULE; g.beginPath(); g.moveTo(PAD_L, yAxis + 0.5); g.lineTo(W - PAD_R, yAxis + 0.5); g.stroke();
-    g.fillStyle = MUTED; g.font = "10px " + C("--mono"); g.textAlign = "center";
+    g.fillStyle = MUTED; g.font = `10px ${MONO}`; g.textAlign = "center";
     const tick = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(t => tEnd / t <= 12) || 1000;
     for (let t = 0; t <= tEnd; t += tick) {
       g.fillRect(gx(t), yAxis, 1, 3);
       g.fillText(String(t), gx(t), yAxis + 13);
     }
-    g.textAlign = "left"; g.fillText("t", 2, yAxis + 13);
+    g.textAlign = "left"; g.fillText("t", 0, yAxis + 13);
   }
   function ganttJob(e) {
     const r = gantt.getBoundingClientRect();
@@ -291,15 +760,15 @@
   gantt.addEventListener("mouseleave", () => setHover(null));
   gantt.addEventListener("click", e => {
     const id = ganttJob(e);
-    if (id !== null && startStep.has(id)) go(startStep.get(id));
+    if (id !== null && startStep.has(id)) { pause(); go(startStep.get(id)); }
   });
   gantt.style.cursor = "pointer";
 
-  // ---- observation ----------------------------------------------------------
-  const obs = document.getElementById("obs");
+  // ---- model input (the raw observation) ------------------------------------
+  const obs = document.getElementById("obs"), details = document.getElementById("modelInput");
   let hits = [];
   function drawObs() {
-    const s = steps[cur]; if (!s) return;
+    const s = steps[cur]; if (!s || !details.open) return;
     const rows = caps.reduce((a, b) => a + b, 0);
     const bcols = Math.ceil(T.backlog_size / rows);
     const LBL = 46, GAP = 7, RGAP = 8, TOP = 16, BOT = 16;
@@ -315,11 +784,11 @@
     const rowY = []; let y = TOP;
     for (let r = 0; r < R; r++) { rowY.push(y); y += caps[r] * cell + RGAP; }
 
-    g.font = "11px " + C("--mono"); g.textBaseline = "alphabetic";
+    g.font = "11px " + MONO; g.textBaseline = "alphabetic";
     g.fillStyle = MUTED; g.fillText("cluster", colX(0), 11);
     for (let m = 0; m < M; m++) {
       const fits = s.fitting.includes(m + 1), job = s.slots[m];
-      g.fillStyle = job === null ? FAINT : (fits ? KIND.start : MUTED);
+      g.fillStyle = job === null ? FAINT : (fits ? INK : MUTED);
       g.fillText(String(m + 1) + (job !== null && !fits ? " ✕" : ""), colX(m + 1), 11);
     }
     const bx = colX(M + 1);
@@ -328,7 +797,7 @@
     for (let r = 0; r < R; r++) {
       const y0 = rowY[r];
       g.fillStyle = MUTED; g.textBaseline = "middle";
-      g.fillText(`${resLabel(r)}`, 0, y0 + caps[r] * cell / 2 - 6);
+      g.fillText(`${T.resources[r]}`, 0, y0 + caps[r] * cell / 2 - 6);
       g.fillStyle = FAINT; g.fillText(`${caps[r]}`, 0, y0 + caps[r] * cell / 2 + 7);
       g.textBaseline = "alphabetic";
       const grid = s.cluster[r];
@@ -350,7 +819,6 @@
         hits.push({ x: x0, y: y0, w: imgW, h: caps[r] * cell, cell, r, slot: m + 1 });
       }
     }
-    // Backlog: the observation has backlog_size cells, filled up to the queue length.
     const shown = Math.min(s.backlog, T.backlog_size);
     for (let k = 0; k < T.backlog_size; k++) {
       const c = Math.floor(k / rows), u = k % rows;
@@ -363,21 +831,13 @@
     g.fillText(s.backlog > T.backlog_size ? `${T.backlog_size}+ (${s.backlog})` : String(s.backlog),
                bx, H - 3);
     g.fillStyle = FAINT; g.fillText(`now → t+${L - 1}`, colX(0), H - 3);
-
-    // Outline the chosen slot, and whatever job is hovered.
     if (s.action > 0) {
       g.strokeStyle = s.started !== null ? INK : KIND.held; g.lineWidth = 1.5;
       g.strokeRect(colX(s.action) - 3, TOP - 3, imgW + 5, H - TOP - BOT + 4);
     }
     if (hover !== null) {
-      g.strokeStyle = INK; g.lineWidth = 1;
-      for (let r = 0; r < R; r++) for (let u = 0; u < caps[r]; u++) for (let t = 0; t < L; t++) {
-        if (s.cluster[r][u * L + t] === hover) {
-          g.strokeRect(colX(0) + t * cell - 0.5, rowY[r] + u * cell - 0.5, cell, cell);
-        }
-      }
       const m = s.slots.findIndex(j => j && j.id === hover);
-      if (m >= 0) { g.lineWidth = 1; g.strokeRect(colX(m + 1) - 1.5, TOP - 1.5, imgW + 2, H - TOP - BOT); }
+      if (m >= 0) { g.strokeStyle = INK; g.lineWidth = 1; g.strokeRect(colX(m + 1) - 1.5, TOP - 1.5, imgW + 2, H - TOP - BOT); }
     }
   }
   function obsJob(e) {
@@ -394,132 +854,93 @@
   }
   obs.addEventListener("mousemove", e => setHover(obsJob(e)));
   obs.addEventListener("mouseleave", () => setHover(null));
+  details.addEventListener("toggle", drawObs);
+  wholeRun.addEventListener("toggle", () => { drawUsage(); drawGantt(); });
 
-  // ---- probabilities --------------------------------------------------------
-  function drawProbs() {
-    const s = steps[cur], svg = document.getElementById("probs");
-    const text = document.getElementById("probText");
-    document.getElementById("probTitle").innerHTML = isDeep
-      ? "Action probabilities"
-      : `DeepRM's action probabilities <small>in ${meta.policy.toUpperCase()}'s state, for comparison</small>`;
-    if (!s || !s.probs) { svg.innerHTML = ""; text.textContent = "no checkpoint probabilities recorded"; return; }
-    const W = svg.clientWidth || 400, H = 170, top = 16, base = H - 22;
-    const n = M + 1, bw = W / n;
-    const argmax = s.probs.indexOf(Math.max(...s.probs));
-    let out = `<line x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="${RULE}"/>`;
-    for (let a = 0; a < n; a++) {
-      const p = s.probs[a], h = p * (base - top);
-      const valid = a === 0 || s.fitting.includes(a);
-      const fill = a === s.action ? INK : (a === 0 ? MUTED : (valid ? KIND.start : RULE));
-      const x = a * bw + bw * 0.18, w = bw * 0.64;
-      out += `<rect x="${x}" y="${base - h}" width="${w}" height="${Math.max(h, 0.5)}" fill="${fill}"/>`;
-      if (p >= 0.005) {
-        out += `<text x="${x + w / 2}" y="${base - h - 4}" text-anchor="middle" font-size="10" ` +
-               `font-family="${C("--mono")}" fill="${MUTED}">${p.toFixed(2).replace(/^0/, "")}</text>`;
-      }
-      const label = a === 0 ? "wait" : String(a);
-      const lc = a === s.action ? INK : (valid ? MUTED : FAINT);
-      out += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" font-size="11" ` +
-             `font-weight="${a === s.action ? 600 : 400}" fill="${lc}">${label}</text>`;
-      if (a === argmax && a !== s.action) {
-        out += `<text x="${x + w / 2}" y="${top - 4}" text-anchor="middle" font-size="10" fill="${MUTED}">top</text>`;
-      }
-    }
-    svg.innerHTML = out;
-    const pa = pAdvance(s), wait = s.probs[0];
-    const ent = -s.probs.reduce((acc, p) => acc + (p > 0 ? p * Math.log(p) : 0), 0);
-    const parts = [`p(start a job) ${fmt(1 - pa)}`, `p(wait) ${fmt(wait)}`,
-                   `p(unusable slot) ${fmt(pa - wait)}`, `entropy ${fmt(ent)}`];
-    if (!isDeep) parts.push(`DeepRM's top choice: ${argmax === 0 ? "wait" : "slot " + argmax}`);
-    text.textContent = parts.join("   ");
-  }
-
-  // ---- slot table -----------------------------------------------------------
-  function drawTable() {
-    const s = steps[cur]; if (!s) return;
-    const head = `<tr><th>slot</th><th>job</th><th class="n">duration</th>` +
-      T.resources.map(r => `<th class="n">${r}</th>`).join("") +
-      `<th class="n">waited</th><th>fits now</th><th class="n">p</th></tr>`;
-    const rows = s.slots.map((j, m) => {
-      const a = m + 1, p = s.probs ? fmt(s.probs[a]) : "–";
-      if (!j) return `<tr class="empty"><td class="n">${a}</td><td>empty</td>` +
-        `<td></td>${T.resources.map(() => "<td></td>").join("")}<td></td><td></td><td class="n">${p}</td></tr>`;
-      const cls = a === s.action ? "chosen" : "";
-      return `<tr class="${cls}" data-job="${j.id}"><td class="n">${a}</td>` +
-        `<td><span class="sw" style="background:${color(j.id)}"></span>${j.id}</td>` +
-        `<td class="n">${j.duration}</td>` + j.demand.map(d => `<td class="n">${d}</td>`).join("") +
-        `<td class="n">${j.waited}</td><td>${s.fitting.includes(a) ? "yes" : "no"}</td>` +
-        `<td class="n">${p}</td></tr>`;
-    }).join("");
-    const pWait = s.probs ? fmt(s.probs[0]) : "–";
-    const tail = `<tr class="${s.action === 0 ? "chosen" : ""}"><td class="n">–</td><td>wait</td>` +
-      `<td></td>${T.resources.map(() => "<td></td>").join("")}<td></td><td></td><td class="n">${pWait}</td></tr>` +
-      `<tr class="empty"><td></td><td colspan="${5 + R}">backlog: ${s.backlog} more job${s.backlog === 1 ? "" : "s"} not visible to the policy</td></tr>`;
-    const table = document.getElementById("slots");
-    table.innerHTML = head + rows + tail;
-    table.querySelectorAll("tr[data-job]").forEach(tr => {
-      tr.addEventListener("mouseenter", () => setHover(Number(tr.dataset.job)));
-      tr.addEventListener("mouseleave", () => setHover(null));
-    });
-  }
-
-  // ---- step text ------------------------------------------------------------
-  function drawText() {
-    const s = steps[cur]; if (!s) return;
-    document.getElementById("stepTitle").innerHTML =
-      `Decision ${cur + 1} <small>t = ${s.time}, what the policy saw and what it did</small>`;
-    document.getElementById("pos").textContent = `${cur + 1} / ${N}   t=${s.time}`;
-    document.getElementById("slider").value = cur;
-    let msg;
-    if (s.started !== null) {
-      msg = `Slot ${s.action}: started job ${s.started}. Time stays at t = ${s.time}.`;
-    } else {
-      const why = s.action === 0 ? "Waited" :
-        (s.slots[s.action - 1] === null ? `Picked empty slot ${s.action}, which counts as waiting`
-                                        : `Picked slot ${s.action}, whose job does not fit, which counts as waiting`);
-      msg = `${why}. Time advanced to t = ${s.advanced_to}, reward ${fmt(s.reward)}.`;
-      if (s.withheld) {
-        const held = s.fitting.map(a => `${a} (job ${s.slots[a - 1].id})`).join(", ");
-        msg += ` <span class="held">Slot${s.fitting.length > 1 ? "s" : ""} ${held} could have started.</span>`;
-      }
-    }
-    document.getElementById("outcome").innerHTML = msg;
-  }
-
-  // ---- hover + navigation ---------------------------------------------------
+  // ---- hover, navigation and playback --------------------------------------
   function hoverText() {
     const j = hover !== null ? jobs.get(hover) : null;
-    const t = j ? `job ${j.id}${j.type ? " (" + j.type + ")" : ""}: arrived ${j.arrival}, ` +
-      `started ${j.start ?? "never"}, finished ${j.finish ?? "–"}, duration ${j.duration}, ` +
-      `${demandText(j.demand)}` + (j.finish !== null ? `, slowdown ${fmt((j.finish - j.arrival) / j.duration)}` : "") : "";
+    const t = j ? `job ${j.id} (${typeName(j.type)}): ${needs(j.demand)} for ${j.duration} steps; ` +
+      `arrived t = ${j.arrival}, started ${j.start ?? "never"}, finished ${j.finish ?? "–"}` +
+      (j.finish !== null ? `, slowdown ${fmt((j.finish - j.arrival) / j.duration)}` : "") : "";
     document.getElementById("ganttHint").textContent = t || "hover a job for details, click to jump to when it started";
     document.getElementById("obsHint").textContent = t || "hover a cell to find its job";
+    const s = steps[cur];
+    document.getElementById("aheadHint").textContent = t ||
+      (s && s.started !== null && cur + 1 < N ? `faint cells: where job ${s.started} is about to go` : "hover a block to find its job");
   }
   function setHover(id) {
     if (id === hover) return;
-    hover = id; drawGantt(); drawObs(); hoverText();
+    hover = id;
+    if (!anim) { drawNow(1); drawAhead(1); }
+    drawGantt(); drawObs(); drawQueue(); hoverText();
   }
-  function go(i) {
-    cur = Math.max(0, Math.min(N - 1, i));
-    drawStrip(); drawGantt(); drawObs(); drawProbs(); drawTable(); drawText();
+  function renderAll() {
+    drawStrip(); drawUsage(); drawGantt(); drawNow(1); drawAhead(1);
+    drawObs(); drawProbs(); drawQueue(); drawText(); hoverText();
     try { history.replaceState(null, "", "#" + (cur + 1)); } catch (e) { /* file:// in some browsers */ }
   }
-  document.getElementById("prev").onclick = () => go(cur - 1);
-  document.getElementById("next").onclick = () => go(cur + 1);
+  const speed = () => Number(document.getElementById("speed").value) || 1;
+  const animMs = () => reduceMotion ? 0 : 550 / speed();
+  const dwellMs = () => 1100 / speed();
+  // Moving one decision forward plays its effect; any other move is instant.
+  function go(i, animate = false) {
+    i = Math.max(0, Math.min(N - 1, i));
+    if (anim) anim = null;
+    if (animate && i === cur + 1 && animMs() > 0) {
+      anim = { from: cur, to: i, t0: performance.now(), dur: animMs() };
+      cur = i;
+      drawStrip();
+      document.getElementById("pos").textContent = `decision ${cur + 1} / ${N}   t = ${steps[cur].time}`;
+      document.getElementById("slider").value = cur;
+      requestAnimationFrame(frame);
+      return;
+    }
+    cur = i;
+    renderAll();
+  }
+  function frame(now) {
+    if (!anim) return;
+    const k = Math.min(1, (now - anim.t0) / anim.dur);
+    if (k >= 1) { anim = null; renderAll(); if (playing) schedule(); return; }
+    drawNow(ease(k)); drawAhead(ease(k));
+    requestAnimationFrame(frame);
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!playing) return;
+      if (cur >= N - 1) { pause(); return; }
+      go(cur + 1, true);
+      if (!anim) schedule();
+    }, dwellMs());
+  }
+  const playBtn = document.getElementById("play");
+  function play() {
+    if (cur >= N - 1) go(0);
+    playing = true; playBtn.textContent = "pause"; schedule();
+  }
+  function pause() { playing = false; clearTimeout(timer); playBtn.textContent = "play"; }
+  playBtn.onclick = () => playing ? pause() : play();
+  document.getElementById("prev").onclick = () => { pause(); go(cur - 1); };
+  document.getElementById("next").onclick = () => { pause(); go(cur + 1, true); };
   document.getElementById("nextHeld").onclick = () => {
+    pause();
     for (let i = cur + 1; i < N; i++) if (steps[i].withheld) return go(i);
   };
-  document.getElementById("slider").addEventListener("input", e => go(Number(e.target.value)));
+  document.getElementById("slider").addEventListener("input", e => { pause(); go(Number(e.target.value)); });
+  document.getElementById("speed").addEventListener("change", () => { if (playing) schedule(); });
   document.addEventListener("keydown", e => {
-    if (e.target.tagName === "INPUT") return;  // the slider handles its own arrows
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     const k = e.shiftKey ? 10 : 1;
-    if (e.key === "ArrowRight") { go(cur + k); e.preventDefault(); }
-    else if (e.key === "ArrowLeft") { go(cur - k); e.preventDefault(); }
-    else if (e.key === "Home") go(0);
-    else if (e.key === "End") go(N - 1);
+    if (e.key === "ArrowRight") { pause(); go(cur + k, k === 1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { pause(); go(cur - k); e.preventDefault(); }
+    else if (e.key === " ") { playing ? pause() : play(); e.preventDefault(); }
+    else if (e.key === "Home") { pause(); go(0); }
+    else if (e.key === "End") { pause(); go(N - 1); }
   });
   let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => go(cur), 80); });
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { anim = null; renderAll(); if (playing) schedule(); }, 80); });
 
   header();
   hoverText();
