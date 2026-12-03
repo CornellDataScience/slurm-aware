@@ -190,7 +190,7 @@ class DeepRMEnv:
             self.config.max_time,
         )
         elapsed = next_time - self.time
-        reward = self.multi_objective_reward(elapsed)
+        reward = self.deeprm_baseline_reward(elapsed)
         self.backend.advance_to(next_time)
         self.time = next_time
         self._process_events()
