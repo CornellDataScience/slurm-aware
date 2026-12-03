@@ -23,7 +23,7 @@ from typing import Sequence
 import numpy as np
 
 from slurm_aware.deeprm.baselines import heuristics
-from slurm_aware.deeprm.env import DeepRMEnv, Policy
+from slurm_aware.deeprm.env import DeepRMEnv, Policy, summarize_scheduling_metrics
 from slurm_aware.deeprm.generator import REGIMES, JobTraceGenerator
 from slurm_aware.deeprm.jobs import Job
 from slurm_aware.deeprm.policy import NetworkPolicy, PolicyModel
@@ -35,7 +35,7 @@ from slurm_aware.deeprm.train import (
     observation_mode,
 )
 
-POLICIES = ("deeprm", "sjf", "packer", "tetris", "random")
+POLICIES = ("deeprm", "sjf", "fifo", "packer", "tetris", "random")
 TEMPLATE = "policy_viz.html"
 PLACEHOLDER = "__TRACE_JSON__"
 
@@ -50,32 +50,6 @@ def cluster_owners(env: DeepRMEnv) -> list[list[int]]:
     if owners is not None:
         return [(owner - 1).ravel().tolist() for owner in owners]
     return [np.where(image > 0, -2, -1).ravel().tolist() for image in env.backend.canvas()]
-
-
-def wait_and_utilization(env: DeepRMEnv) -> dict:
-    """p95/p99 job wait and per-resource utilization over [0, time].
-
-    Arrived jobs that never started count with their wait so far; running jobs count
-    only the resource time used before the episode ends.
-    """
-    waits = []
-    usage = np.zeros(env.spec.n_resources)
-    for record in env.records.values():
-        if record.job.arrival > env.time:
-            continue
-        start = record.start
-        waits.append((env.time if start is None else start) - record.job.arrival)
-        if start is not None:
-            runtime = max(0, min(record.job.duration, env.time - start))
-            usage += np.asarray(record.job.demand) * runtime
-    return {
-        "p95_wait": float(np.percentile(waits, 95)) if waits else 0.0,
-        "p99_wait": float(np.percentile(waits, 99)) if waits else 0.0,
-        "resource_utilization": {
-            resource: float(used / (capacity * env.time)) if env.time else 0.0
-            for resource, capacity, used in zip(env.spec.resources, env.spec.capacities, usage)
-        },
-    }
 
 
 def _slot(job: Job | None, now: int) -> dict | None:
@@ -120,8 +94,9 @@ def record_episode(
         })
         steps.append(step)
 
+    metrics = env.scheduling_metrics()
     slowdowns = env.slowdowns(include_unfinished=True)
-    summary = wait_and_utilization(env)
+    summary = summarize_scheduling_metrics([metrics], env.spec)
     job_rows = []
     for record in env.records.values():
         job = record.job

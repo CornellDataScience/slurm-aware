@@ -177,8 +177,8 @@ uv run --extra deeprm slurm-deeprm-train --output artifacts/deeprm --resume arti
 # Evaluate on held-out jobsets at loads 10%..190%
 uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm/best.pt --output artifacts/deeprm/eval
 
-# Step through one test jobset in the browser (MLP or attention checkpoint)
-uv run --extra deeprm slurm-deeprm-visualize --checkpoint artifacts/deeprm-attention/best.pt --jobset 0
+# Step through one episode's decisions in the browser (MLP or attention checkpoint)
+uv run --extra deeprm slurm-deeprm-visualize --checkpoint artifacts/deeprm/best.pt --jobset 0
 ```
 
 Useful training options:
@@ -237,7 +237,7 @@ Jobs are colored by type. Stepping forward one decision (next, right arrow or
 playback) animates its effect; other moves are instant.
 
 `--jobset i` is the same jobset as the i-th test jobset in `slurm-deeprm-evaluate`.
-`--policy sjf` (or `packer`, `tetris`, `random`) runs a heuristic instead
+`--policy sjf` (or `fifo`, `packer`, `tetris`, `random`) runs a heuristic instead
 and shows the checkpoint's probabilities in that heuristic's states, for
 comparison. `--sample` samples DeepRM's actions instead of taking the argmax.
 It works for MLP and attention checkpoints. For an attention checkpoint, the
