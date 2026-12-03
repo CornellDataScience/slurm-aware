@@ -25,6 +25,7 @@ See the [archive index](../archive/README.md) for the retired and deferred work.
 | `train.py` | REINFORCE with the per-decision baseline, workers, logging, checkpoints |
 | `baselines.py` | `SJF`, `Packer`, `TetrisStar`, `RandomFit` as env policies |
 | `evaluate.py` | Slowdown vs. load, withholding/job-size analysis, training cost, plots |
+| `visualize.py` | One-episode decision trace as an offline HTML page (`policy_viz.html`) |
 
 Each module has its own test file (`tests/test_deeprm_*.py`).
 
@@ -175,6 +176,9 @@ uv run --extra deeprm slurm-deeprm-train --output artifacts/deeprm --resume arti
 
 # Evaluate on held-out jobsets at loads 10%..190%
 uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm/best.pt --output artifacts/deeprm/eval
+
+# Step through one test jobset in the browser (MLP or attention checkpoint)
+uv run --extra deeprm slurm-deeprm-visualize --checkpoint artifacts/deeprm-attention/best.pt --jobset 0
 ```
 
 Useful training options:
@@ -211,6 +215,34 @@ The withholding analysis reports three things:
 - mean slowdown by footprint tercile.
 
 Heuristics never withhold, by construction.
+
+**Policy visualization** (`visualize.py`) plays one test jobset and writes a
+single HTML file to a `viz/` folder next to the checkpoint. It opens offline in a browser and is
+meant to be readable without knowing DeepRM. It shows:
+- a plain-language summary of the run (slowdown, waits, utilization, held-back decisions);
+- a strip of every decision, colored by outcome (started a job, waited with nothing
+  fitting, or waited although a job fit), with play/pause and speed controls;
+- one sentence per decision saying what happened and why (e.g. which resource a
+  waiting job is short of);
+- the cluster now, one box per CPU, GPU and memory unit, labelled with the job using it;
+- the waiting jobs, whether each can start and, if not, what it is short of;
+- the resources reserved over the next `lookahead` steps, which slides left as time
+  advances and fades in jobs as they start;
+- the policy's action probabilities;
+- resource use over the whole run and a timeline of every job's wait and run, in a
+  collapsed "Whole run" section;
+- the raw network observation, in a collapsed "Model input" section.
+
+Jobs are colored by type. Stepping forward one decision (next, right arrow or
+playback) animates its effect; other moves are instant.
+
+`--jobset i` is the same jobset as the i-th test jobset in `slurm-deeprm-evaluate`.
+`--policy sjf` (or `packer`, `tetris`, `random`) runs a heuristic instead
+and shows the checkpoint's probabilities in that heuristic's states, for
+comparison. `--sample` samples DeepRM's actions instead of taking the argmax.
+It works for MLP and attention checkpoints. For an attention checkpoint, the
+"Model input" section still draws the paper's image grid for reference, although
+that model reads the same information as numbers per job.
 
 ## Gymnasium interface
 
