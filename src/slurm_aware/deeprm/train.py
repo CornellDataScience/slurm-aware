@@ -46,9 +46,22 @@ from slurm_aware.deeprm.env import (
 )
 from slurm_aware.deeprm.generator import GeneratorConfig, JobTraceGenerator, jobset_seed
 from slurm_aware.deeprm.jobs import Job
-from slurm_aware.deeprm.policy import NetworkPolicy, PolicyNetwork, mask_logits, sample_actions
+from slurm_aware.deeprm.policy import (
+    AttentionPolicy,
+    NetworkPolicy,
+    PolicyModel,
+    PolicyNetwork,
+    mask_logits,
+    sample_actions,
+)
 
 CHECKPOINT_VERSION = 1
+POLICIES = ("mlp", "attn-sched")
+# Older names still accepted on the command line and in saved checkpoints.
+POLICY_ALIASES = {"attention": "attn-sched"}
+# How each policy's trained model is named in reports and pages: "mlp" is the paper's
+# DeepRM network; "attn-sched" is ours, so it is not called DeepRM.
+MODEL_NAMES = {"mlp": "deeprm", "attn-sched": "attn-sched"}
 _ROLLOUT_STREAM = 1000  # SeedSequence spawn-key tag for action sampling, apart from jobsets
 _GRAD_CHUNK = 4096  # decisions per forward/backward pass, to bound memory
 
@@ -68,9 +81,17 @@ class TrainConfig:
     backlog_size: int = 60
     lookahead: int = 20
     max_time: int = 500
-    # Network
-    hidden_sizes: tuple[int, ...] = (20,)
-    activation: str = "relu"
+    # Network. "mlp" is the paper's DeepRM network; "attn-sched" is AttentionPolicy.
+    policy: str = "mlp"
+    # Observation fed to the policy: None picks "image" for mlp, "features" for attn-sched.
+    # An mlp on "features" isolates the effect of the input from the architecture.
+    observation: str | None = None
+    hidden_sizes: tuple[int, ...] = (20,)  # mlp only
+    activation: str = "relu"  # mlp only
+    embed_dim: int = 32  # attn-sched only
+    attention_heads: int = 4  # attn-sched only
+    attention_layers: int = 1  # attn-sched only; 0 = shared encoders without attention
+    # Give empty and non-fitting slots probability 0 (both policies).
     action_masking: bool = True
     # REINFORCE
     episodes_per_jobset: int = 20
@@ -84,6 +105,9 @@ class TrainConfig:
     checkpoint_every: int = 10
     workers: int = max(0, min(8, (os.cpu_count() or 2) - 1))
 
+    def __post_init__(self) -> None:
+        self.policy = POLICY_ALIASES.get(self.policy, self.policy)
+
 
 def generator_config(cfg: TrainConfig) -> GeneratorConfig:
     gen = GeneratorConfig.from_dict(cfg.generator) if cfg.generator else GeneratorConfig()
@@ -92,8 +116,24 @@ def generator_config(cfg: TrainConfig) -> GeneratorConfig:
     return gen
 
 
+def model_name(cfg: TrainConfig) -> str:
+    """Name of the trained model, for reports: "deeprm" for the paper's MLP, else "attn-sched"."""
+    return MODEL_NAMES[cfg.policy]
+
+
+def observation_mode(cfg: TrainConfig) -> str:
+    if cfg.policy not in POLICIES:
+        raise ValueError(f"policy must be one of {POLICIES}.")
+    mode = cfg.observation or ("features" if cfg.policy == "attn-sched" else "image")
+    if cfg.policy == "attn-sched" and mode != "features":
+        raise ValueError('The attn-sched policy needs observation="features".')
+    return mode
+
+
 def env_config(cfg: TrainConfig) -> EnvConfig:
-    return EnvConfig(cfg.num_slots, cfg.backlog_size, cfg.lookahead, cfg.max_time)
+    return EnvConfig(
+        cfg.num_slots, cfg.backlog_size, cfg.lookahead, cfg.max_time, observation_mode(cfg)
+    )
 
 
 def make_env(cfg: TrainConfig, **kwargs) -> DeepRMEnv:
@@ -109,7 +149,12 @@ def build_jobsets(cfg: TrainConfig, split: str, count: int) -> list[list[Job]]:
     ]
 
 
-def build_network(cfg: TrainConfig, env: DeepRMEnv) -> PolicyNetwork:
+def build_network(cfg: TrainConfig, env: DeepRMEnv) -> PolicyModel:
+    if cfg.policy == "attn-sched":
+        return AttentionPolicy(
+            env.layout, cfg.embed_dim, cfg.attention_heads, cfg.attention_layers,
+            cfg.action_masking,
+        )
     return PolicyNetwork(
         env.observation_size, env.n_actions, cfg.hidden_sizes, cfg.activation, cfg.action_masking
     )
@@ -134,7 +179,7 @@ def time_baseline(returns: Sequence[np.ndarray]) -> np.ndarray:
 
 
 def collect_episodes(
-    network: PolicyNetwork, envs: Sequence[DeepRMEnv], jobs: Sequence[Job], rng
+    network: PolicyModel, envs: Sequence[DeepRMEnv], jobs: Sequence[Job], rng
 ) -> list[dict]:
     """Run len(envs) episodes of one jobset in lockstep, batching the policy forward pass."""
     current = [env.reset(jobs)[0] for env in envs]
@@ -162,7 +207,7 @@ def collect_episodes(
 
 
 def accumulate_gradient(
-    network: PolicyNetwork, episodes: Sequence[dict], gamma: float
+    network: PolicyModel, episodes: Sequence[dict], gamma: float
 ) -> tuple[int, dict]:
     """Add sum_t grad log pi * (v_t - b_t) for one jobset's episodes into `.grad`.
 
@@ -280,7 +325,7 @@ class RolloutRunner:
         self.close()
 
 
-def greedy_slowdown(network: PolicyNetwork, env: DeepRMEnv, jobsets) -> float:
+def greedy_slowdown(network: PolicyModel, env: DeepRMEnv, jobsets) -> float:
     """Mean job slowdown of the argmax policy, pooled over jobsets."""
     policy = NetworkPolicy(network, greedy=True)
     slowdowns = [s for js in jobsets for s in run_episode(env, policy, js)["slowdowns"]]
@@ -308,7 +353,7 @@ def config_from_checkpoint(state: Mapping) -> TrainConfig:
     return TrainConfig(**raw)
 
 
-def network_from_checkpoint(state: Mapping) -> tuple[PolicyNetwork, TrainConfig]:
+def network_from_checkpoint(state: Mapping) -> tuple[PolicyModel, TrainConfig]:
     cfg = config_from_checkpoint(state)
     network = build_network(cfg, make_env(cfg))
     network.load_state_dict(state["policy"])
@@ -506,8 +551,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--backlog-size", type=int, default=d.backlog_size)
     parser.add_argument("--lookahead", type=int, default=d.lookahead)
     parser.add_argument("--max-time", type=int, default=d.max_time)
+    parser.add_argument("--policy", choices=POLICIES + tuple(POLICY_ALIASES), default=d.policy,
+                        help="mlp (the paper's DeepRM) or attn-sched (attention over jobs)")
+    parser.add_argument("--observation", choices=("image", "features"),
+                        help="Default: image for mlp, features for attn-sched")
     parser.add_argument("--hidden-sizes", type=int, nargs="+", default=list(d.hidden_sizes))
     parser.add_argument("--activation", default=d.activation)
+    parser.add_argument("--embed-dim", type=int, default=d.embed_dim)
+    parser.add_argument("--attention-heads", type=int, default=d.attention_heads)
+    parser.add_argument("--attention-layers", type=int, default=d.attention_layers)
     parser.add_argument("--action-masking", action=argparse.BooleanOptionalAction,
                         default=d.action_masking, help="Exclude empty and non-fitting slots")
     parser.add_argument("--episodes-per-jobset", type=int, default=d.episodes_per_jobset)
@@ -539,8 +591,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             backlog_size=args.backlog_size,
             lookahead=args.lookahead,
             max_time=args.max_time,
+            policy=args.policy,
+            observation=args.observation,
             hidden_sizes=tuple(args.hidden_sizes),
             activation=args.activation,
+            embed_dim=args.embed_dim,
+            attention_heads=args.attention_heads,
+            attention_layers=args.attention_layers,
             action_masking=args.action_masking,
             episodes_per_jobset=args.episodes_per_jobset,
             iterations=args.iterations,

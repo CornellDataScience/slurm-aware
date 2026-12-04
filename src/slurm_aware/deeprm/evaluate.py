@@ -1,4 +1,5 @@
-"""Evaluate DeepRM against FIFO, SJF, Packer, Tetris* and random on held-out jobsets.
+"""Evaluate a trained model (DeepRM or attn-sched) against FIFO, SJF, Packer, Tetris* and
+random on held-out jobsets.
 
 Reports, for test jobsets regenerated from the checkpoint's generator config:
 
@@ -32,6 +33,7 @@ from slurm_aware.deeprm.train import (
     generator_config,
     load_checkpoint,
     make_env,
+    model_name,
     network_from_checkpoint,
 )
 
@@ -40,16 +42,17 @@ SIZE_BUCKETS = ("small", "medium", "large")
 # Fixed policy colors across comparison plots.
 SERIES_COLORS = {
     "deeprm": "#2a78d6",
+    "attn-sched": "#2a78d6",
     "sjf": "#eb6834",
     "fifo": "#8856a7",
     "packer": "#1baf7a",
     "tetris": "#eda100",
     "random": "#e87ba4",
 }
-SERIES_MARKERS = {"deeprm": "o", "sjf": "s", "fifo": "P", "packer": "^", "tetris": "D",
-                  "random": "v"}
-LABELS = {"deeprm": "DeepRM", "sjf": "SJF", "packer": "Packer", "tetris": "Tetris*",
-          "random": "Random", "fifo": "FIFO"}
+SERIES_MARKERS = {"deeprm": "o", "attn-sched": "o", "sjf": "s", "fifo": "P", "packer": "^",
+                  "tetris": "D", "random": "v"}
+LABELS = {"deeprm": "DeepRM", "attn-sched": "attn-sched", "sjf": "SJF", "packer": "Packer",
+          "tetris": "Tetris*", "random": "Random", "fifo": "FIFO"}
 
 
 def job_footprint(duration: int, demand: Sequence[int], capacities: Sequence[int]) -> float:
@@ -277,7 +280,8 @@ def render(report: Mapping) -> str:
     names = list(report["by_load"][str(loads[0])])
     header = "| Load | " + " | ".join(LABELS.get(n, n) for n in names) + " |"
     rule = "| ---: | " + " | ".join("---:" for _ in names) + " |"
-    lines = [f"# DeepRM evaluation ({report['jobsets_per_load']} test jobsets per load, "
+    model = LABELS.get(report.get("model", "deeprm"), report.get("model"))
+    lines = [f"# {model} evaluation ({report['jobsets_per_load']} test jobsets per load, "
              f"regime: {report['regime']})", "", "## Mean job slowdown", "", header, rule]
     for x in loads:
         row = report["by_load"][str(x)]
@@ -395,13 +399,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "regime": gen_cfg.arrival.regime,
             "loads": loads,
             "jobsets_per_load": args.jobsets,
+            "model": model_name(cfg),
             "seed": seed,
             "greedy": not args.sample,
             "analysis_load": analysis_load,
             "by_load": {},
         }
         for load in loads:
-            policies = {"deeprm": NetworkPolicy(network, greedy=not args.sample, seed=seed),
+            policies = {model_name(cfg): NetworkPolicy(network, greedy=not args.sample, seed=seed),
                         **heuristics(seed, args.tetris_weight)}
             results = evaluate_load(policies, cfg, base.with_load(load), args.jobsets, seed)
             if load == analysis_load:
