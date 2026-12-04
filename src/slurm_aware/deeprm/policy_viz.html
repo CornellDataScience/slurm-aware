@@ -234,6 +234,19 @@
     freeCache.set(s, f);
     return f;
   }
+  // With the paper's earliest-fit placement, a job that does not fit now can still be
+  // reserved at the first offset where it fits for its whole run.
+  function reserveAt(s, job) {
+    if (meta.placement !== "earliest") return null;
+    const f = free(s);
+    for (let o = 0; o + job.duration <= L; o++) {
+      let ok = true;
+      for (let t = o; t < o + job.duration && ok; t++)
+        for (let r = 0; r < R; r++) if (f[r][t] < job.demand[r]) { ok = false; break; }
+      if (ok) return s.time + o;
+    }
+    return null;
+  }
   // Why a waiting job cannot start now: the first resource and timestep that run short.
   function blocker(s, job) {
     if (job.duration > L) return `runs longer than the ${L}-step window`;
@@ -300,7 +313,9 @@
       ["Mean slowdown", fmt(s.mean_slowdown, 2),
        "time from arrival to finish ÷ run time, averaged over jobs. 1.00 means no job waited."],
       ["Jobs finished", `${finished} / ${T.jobs.length}`,
-       s.truncated ? `the run hit its ${s.timesteps}-step limit with ${s.unfinished} jobs unfinished` : "every job ran to completion"],
+       (s.truncated ? `the run hit its ${s.timesteps}-step limit with ${s.unfinished} jobs unfinished`
+                    : "every admitted job ran to completion") +
+       (s.dropped ? `; ${s.dropped} more arrived to a full backlog and were dropped` : "")],
       ["95th percentile wait", `${fmt(s.p95_wait, 1)} steps`, "95% of jobs waited less than this before starting"],
       ["Cluster busy", util, `share of each resource in use, averaged over the ${s.timesteps} steps`],
       ["Decisions", String(s.decisions), "times the scheduler started a job or waited"],
@@ -461,7 +476,7 @@
     const cw = Math.max(10, Math.min(48, Math.floor((width(ahead) - LBL - 4) / L)));
     const ch = 11;
     const rowsH = caps.reduce((s, c) => s + c, 0) * ch + RGAP * (R - 1);
-    const W = LBL + L * cw + 4, H = TOP + rowsH + AX;
+    const W = LBL + L * cw + 16, H = TOP + rowsH + AX;
     const g = canvas2d(ahead, W, H);
     const rowY = []; let y = TOP;
     for (let r = 0; r < R; r++) { rowY.push(y); y += caps[r] * ch + RGAP; }
@@ -534,16 +549,17 @@
         g.stroke();
       }
     }
-    // Time axis in absolute steps, moving with the grid.
+    g.restore();
+    // Time axis in absolute steps, moving with the grid; labels may overhang the edges.
     const axY = TOP + rowsH + 2;
     g.fillStyle = MUTED; g.font = `10px ${MONO}`; g.textAlign = "center";
     const t0 = src.time, every = L > 30 ? 10 : 5;
     for (let t = Math.ceil(t0 / every) * every; t <= t0 + L + shift + 1; t += every) {
       const x = X0 + (t - t0 - shift) * cw;
+      if (x < X0 - 0.5 || x > X0 + L * cw + 0.5) continue;
       g.fillRect(x, axY, 1, 3);
       g.fillText(String(t), x, axY + 13);
     }
-    g.restore();
     g.font = `12px Helvetica Neue, Helvetica, Arial, sans-serif`; g.textAlign = "left";
     for (let r = 0; r < R; r++) {
       g.fillStyle = INK; g.textBaseline = "middle";
@@ -591,7 +607,8 @@
         `<td>${typeName(job && job.type)}</td>` +
         j.demand.map(d => `<td class="n">${d || "·"}</td>`).join("") +
         `<td class="n">${j.duration}</td><td class="n">${j.waited}</td>` +
-        `<td class="${fits ? "" : "no"}">${fits ? "yes" : "no: " + why}</td>` +
+        `<td class="${fits ? "" : "no"}">${fits ? "yes" : "no: " + why +
+          (reserveAt(s, j) !== null ? `; can be reserved for t = ${reserveAt(s, j)}` : "")}</td>` +
         (s.probs ? `<td class="n">${pct(s.probs[a])}</td>` : "") + `</tr>`;
     }).join("");
     const span = 5 + R;
@@ -618,8 +635,12 @@
     let msg, sub = "";
     if (s.started !== null) {
       const j = jobs.get(s.started), slot = s.slots[s.action - 1];
-      msg = `<b>Started job ${s.started}</b> (${typeName(j.type)}) on ${needs(j.demand)} ` +
-            `for ${j.duration} step${j.duration === 1 ? "" : "s"}, finishing at t = ${s.time + j.duration}.`;
+      const begin = j.start ?? s.time;
+      msg = (begin > s.time
+        ? `<b>Reserved job ${s.started}</b> (${typeName(j.type)}) to start at t = ${begin}, ` +
+          `the earliest time it fits, on ${needs(j.demand)}`
+        : `<b>Started job ${s.started}</b> (${typeName(j.type)}) on ${needs(j.demand)}`) +
+        ` for ${j.duration} step${j.duration === 1 ? "" : "s"}, finishing at t = ${begin + j.duration}.`;
       sub = `It had waited ${slot.waited} step${slot.waited === 1 ? "" : "s"}. ` +
             `Time stays at t = ${s.time}, so the scheduler can start another job right away.` + conf;
     } else {

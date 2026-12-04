@@ -4,7 +4,7 @@ State: one image per resource for the cluster (rows = units, columns = the next 
 timesteps, cells shaded by the occupying job), one image per resource for each of
 the first M waiting jobs (its demand over its duration), and a backlog count
 encoded as `backlog_size` cells, saturating when the queue exceeds that size.
-The backlog itself is unbounded; no jobs are dropped. All observations are
+By default the backlog itself is unbounded and no jobs are dropped. All observations are
 flattened into one float32 vector.
 
 `EnvConfig(observation="features")` swaps the images for the same information as
@@ -26,6 +26,13 @@ the episode return is minus the total slowdown of all jobs in a completed episod
 
 The episode terminates once all arrivals have happened and the system is empty,
 and is truncated at `max_time` timesteps.
+
+Paper mode (`clock="step"`, `placement="earliest"`, `drop_overflow=True`) restores
+three rules of the original DeepRM code that the defaults change: waiting advances
+time by exactly one timestep; a scheduled job is reserved at the earliest offset in
+the window where it fits (it may start later than now), so any job that fits
+somewhere in the window is a valid action; and an arrival that finds every slot and
+`backlog_size` backlog places full is dropped (it leaves `records`; see `dropped`).
 """
 
 from __future__ import annotations
@@ -44,6 +51,8 @@ from slurm_aware.deeprm.jobs import ClusterSpec, Job, check_jobset
 
 VOID = 0
 OBSERVATIONS = ("image", "features")
+CLOCKS = ("event", "step")  # jump to the next arrival/completion, or one timestep (paper)
+PLACEMENTS = ("now", "earliest")  # start now only, or earliest fit in the window (paper)
 _COMPLETION, _ARRIVAL = 0, 1  # completions sort before arrivals at the same time
 Policy = Callable[["DeepRMEnv"], int]  # any scheduler: observe the env, return an action
 
@@ -55,12 +64,19 @@ class EnvConfig:
     lookahead: int = 20  # T: image width, and the longest placeable job
     max_time: int = 500  # truncation cap in timesteps (arrivals end at the generator horizon)
     observation: str = "image"  # "image" (paper) or "features" (numbers per job)
+    clock: str = "event"  # "step" = the paper's one timestep per wait
+    placement: str = "now"  # "earliest" = the paper's earliest fit in the window
+    drop_overflow: bool = False  # True = the paper's bounded backlog, overflow dropped
 
     def __post_init__(self) -> None:
         if min(self.num_slots, self.lookahead, self.max_time) < 1 or self.backlog_size < 0:
             raise ValueError("num_slots, lookahead and max_time must be >= 1; backlog >= 0.")
         if self.observation not in OBSERVATIONS:
             raise ValueError(f"observation must be one of {OBSERVATIONS}.")
+        if self.clock not in CLOCKS:
+            raise ValueError(f"clock must be one of {CLOCKS}.")
+        if self.placement not in PLACEMENTS:
+            raise ValueError(f"placement must be one of {PLACEMENTS}.")
 
 
 @dataclass(frozen=True)
@@ -218,9 +234,11 @@ class DeepRMEnv:
         if not 0 <= action < self.n_actions:
             raise ValueError(f"Action must be in [0, {self.n_actions}).")
         job = self.slots[action - 1] if action != VOID else None
-        if job is not None and self.backend.allocate(job, self.time):
-            self.records[job.job_id].start = self.time
-            self._push_event(self.time + job.duration, _COMPLETION, job.job_id)
+        offset = self._offset(job) if job is not None else None
+        if offset is not None and self.backend.allocate(job, self.time, offset):
+            start = self.time + offset
+            self.records[job.job_id].start = start
+            self._push_event(start + job.duration, _COMPLETION, job.job_id)
             self.slots[action - 1] = self.backlog.popleft() if self.backlog else None
             if self.track_decisions:
                 self._log_decision(action, scheduled=job)
@@ -228,10 +246,13 @@ class DeepRMEnv:
 
         if self.track_decisions:
             self._log_decision(action, scheduled=None)
-        next_time = min(
-            self._events[0][0] if self._events else self.config.max_time,
-            self.config.max_time,
-        )
+        if self.config.clock == "step":
+            next_time = min(self.time + 1, self.config.max_time)
+        else:
+            next_time = min(
+                self._events[0][0] if self._events else self.config.max_time,
+                self.config.max_time,
+            )
         elapsed = next_time - self.time
         reward = self.deeprm_baseline_reward(elapsed)
         self.backend.advance_to(next_time)
@@ -295,10 +316,21 @@ class DeepRMEnv:
             if job is not None and self.backend.fits(job)
         ]
 
+    def placeable_slots(self) -> list[int]:
+        """Actions (1..M) that would schedule a job: it fits now, or, with
+        placement="earliest", anywhere in the window."""
+        if self.config.placement == "now":
+            return self.fitting_slots()
+        return [
+            m + 1
+            for m, job in enumerate(self.slots)
+            if job is not None and self.backend.earliest_offset(job) is not None
+        ]
+
     def action_mask(self) -> np.ndarray:
-        """Valid policy actions: NOP always, plus visible jobs that fit now."""
+        """Valid policy actions: NOP always, plus visible jobs that can be scheduled."""
         mask = np.zeros(self.n_actions, dtype=bool)
-        mask[[VOID, *self.fitting_slots()]] = True
+        mask[[VOID, *self.placeable_slots()]] = True
         return mask
 
     def slowdowns(self, include_unfinished: bool = False) -> list[float]:
@@ -333,6 +365,11 @@ class DeepRMEnv:
 
     # -- Internals -------------------------------------------------------------------
 
+    def _offset(self, job: Job) -> int | None:
+        if self.config.placement == "now":
+            return 0
+        return self.backend.earliest_offset(job)
+
     def _push_event(self, time: int, kind: int, job_id: int) -> None:
         heappush(self._events, (time, kind, next(self._event_sequence), job_id))
 
@@ -344,6 +381,9 @@ class DeepRMEnv:
                 record.finish = time
             elif None in self.slots:
                 self.slots[self.slots.index(None)] = record.job
+            elif self.config.drop_overflow and len(self.backlog) >= self.config.backlog_size:
+                self.dropped.append(record.job)
+                del self.records[job_id]
             else:
                 self.backlog.append(record.job)
 

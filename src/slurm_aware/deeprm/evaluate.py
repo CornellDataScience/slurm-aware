@@ -1,7 +1,11 @@
-"""Evaluate a trained model (DeepRM or attn-sched) against FIFO, SJF, Packer, Tetris* and
+"""Evaluate trained models (DeepRM, attn-sched) against FIFO, SJF, Packer, Tetris* and
 random on held-out jobsets.
 
-Reports, for test jobsets regenerated from the checkpoint's generator config:
+Several checkpoints can be compared in one report (`--checkpoint a.pt b.pt`) when they
+were trained on the same workload and environment rules; each model still gets its own
+observation (image or features) and its own action-masking setting.
+
+Reports, for test jobsets regenerated from the first checkpoint's generator config:
 
 - mean job slowdown vs. cluster (bottleneck) load, per policy;
 - "withholding": how often a policy lets time advance while a visible job fits,
@@ -30,6 +34,8 @@ from slurm_aware.deeprm.env import Policy, run_episode, summarize_scheduling_met
 from slurm_aware.deeprm.generator import REGIMES, GeneratorConfig, JobTraceGenerator
 from slurm_aware.deeprm.policy import NetworkPolicy
 from slurm_aware.deeprm.train import (
+    TrainConfig,
+    env_config,
     generator_config,
     load_checkpoint,
     make_env,
@@ -53,6 +59,64 @@ SERIES_MARKERS = {"deeprm": "o", "attn-sched": "o", "sjf": "s", "fifo": "P", "pa
                   "tetris": "D", "random": "v"}
 LABELS = {"deeprm": "DeepRM", "attn-sched": "attn-sched", "sjf": "SJF", "packer": "Packer",
           "tetris": "Tetris*", "random": "Random", "fifo": "FIFO"}
+# Trained models, in checkpoint order: blues and greens, apart from the heuristics.
+MODEL_COLORS = ("#2a78d6", "#0f7b6c", "#1a3f8f", "#5bb3a3", "#6b8fd6")
+MODEL_MARKERS = ("o", "X", "*", "h", "p")
+# Environment rules that must match for two checkpoints to share test jobsets.
+_SHARED_ENV = ("num_slots", "backlog_size", "lookahead", "max_time", "clock", "placement",
+               "drop_overflow")
+
+
+def model_keys(cfgs: Sequence[TrainConfig], names: Sequence[str] | None = None) -> list[str]:
+    """Report key per checkpoint: its model name, made unique by masking, then by position."""
+    if names:
+        if len(names) != len(cfgs) or len(set(names)) != len(names):
+            raise ValueError("--names needs one distinct name per checkpoint.")
+        return list(names)
+    keys = [model_name(c) for c in cfgs]
+    if len(set(keys)) < len(keys):
+        keys = [k if keys.count(k) == 1 else f"{k}-{'masked' if c.action_masking else 'unmasked'}"
+                for k, c in zip(keys, cfgs)]
+    if len(set(keys)) < len(keys):
+        keys = [f"{k}-{i + 1}" for i, k in enumerate(keys)]
+    return keys
+
+
+def model_label(key: str) -> str:
+    """Display name: "deeprm-masked" -> "DeepRM (masked)"."""
+    for base in ("attn-sched", "deeprm"):
+        if key == base or key.startswith(base + "-"):
+            rest = key[len(base) + 1:]
+            return LABELS[base] + (f" ({rest})" if rest else "")
+    return key
+
+
+def check_comparable(cfgs: Sequence[TrainConfig]) -> None:
+    """Refuse checkpoints trained on different workloads or environment rules."""
+    first_gen, first_env = generator_config(cfgs[0]).to_dict(), env_config(cfgs[0])
+    for cfg in cfgs[1:]:
+        env = env_config(cfg)
+        differ = [f for f in _SHARED_ENV if getattr(env, f) != getattr(first_env, f)]
+        if generator_config(cfg).to_dict() != first_gen:
+            differ.append("generator")
+        if cfg.seed != cfgs[0].seed:
+            differ.append("seed")
+        if differ:
+            raise ValueError("Checkpoints were trained on different setups "
+                             f"({', '.join(differ)}); evaluate them separately.")
+
+
+def labels_for(report: Mapping) -> dict[str, str]:
+    return {**LABELS, **report.get("labels", {})}
+
+
+def styles_for(report: Mapping) -> tuple[dict, dict]:
+    models = report.get("models", [])
+    colors = {**SERIES_COLORS,
+              **{m: MODEL_COLORS[i % len(MODEL_COLORS)] for i, m in enumerate(models)}}
+    markers = {**SERIES_MARKERS,
+               **{m: MODEL_MARKERS[i % len(MODEL_MARKERS)] for i, m in enumerate(models)}}
+    return colors, markers
 
 
 def job_footprint(duration: int, demand: Sequence[int], capacities: Sequence[int]) -> float:
@@ -61,14 +125,25 @@ def job_footprint(duration: int, demand: Sequence[int], capacities: Sequence[int
 
 
 def evaluate_load(
-    policies: Mapping[str, Policy], cfg, generator: JobTraceGenerator, n_jobsets: int, seed: int
+    policies: Mapping[str, Policy],
+    cfg,
+    generator: JobTraceGenerator,
+    n_jobsets: int,
+    seed: int,
+    configs: Mapping[str, TrainConfig] | None = None,
 ) -> dict[str, dict]:
-    """Run each policy on the same test jobsets; return per-policy episode and job records."""
-    env = make_env(cfg, track_decisions=True)
-    caps = env.spec.capacities
+    """Run each policy on the same test jobsets; return per-policy episode and job records.
+
+    `configs` gives a trained model its own checkpoint config (observation and masking);
+    other policies run in an environment built from `cfg`.
+    """
+    configs = configs or {}
+    shared = make_env(cfg, track_decisions=True)
+    caps = shared.spec.capacities
     jobsets = generator.split("test", n_jobsets, seed)
     out = {}
     for name, policy in policies.items():
+        env = make_env(configs[name], track_decisions=True) if name in configs else shared
         jobs, episodes, advances, withheld_any, withheld_jobs = [], [], 0, 0, []
         for js in jobsets:
             result = run_episode(env, policy, js)
@@ -195,7 +270,9 @@ def _log_y(ax) -> None:
     ax.yaxis.set_minor_formatter(ticker.NullFormatter())
 
 
-def plot_all(report: Mapping, train_rows: Sequence[Mapping[str, str]], output: Path) -> list[str]:
+def plot_all(
+    report: Mapping, train_rows: Mapping[str, Sequence[Mapping[str, str]]], output: Path
+) -> list[str]:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -204,13 +281,15 @@ def plot_all(report: Mapping, train_rows: Sequence[Mapping[str, str]], output: P
     written = []
     loads = report["loads"]
     names = list(report["by_load"][str(loads[0])])
+    labels = labels_for(report)
+    colors, markers = styles_for(report)
 
     fig, ax = plt.subplots(figsize=(7.5, 4.5), facecolor="#fcfcfb")
     ax.set_facecolor("#fcfcfb")
     values = {n: [report["by_load"][str(x)][n]["mean_slowdown"] for x in loads] for n in names}
     for n in names:
-        ax.plot(loads, values[n], color=SERIES_COLORS.get(n), marker=SERIES_MARKERS.get(n),
-                markersize=6, linewidth=2, label=LABELS.get(n, n))
+        ax.plot(loads, values[n], color=colors.get(n), marker=markers.get(n),
+                markersize=6, linewidth=2, label=labels.get(n, n))
     flat = [v for vs in values.values() for v in vs if v > 0]
     if flat and max(flat) / min(flat) > 10:
         _log_y(ax)
@@ -231,42 +310,41 @@ def plot_all(report: Mapping, train_rows: Sequence[Mapping[str, str]], output: P
         for i, n in enumerate(names):
             heights = [sizes[n]["slowdown_by_size"][b] or 0 for b in SIZE_BUCKETS]
             x = np.arange(len(SIZE_BUCKETS)) + (i - (len(names) - 1) / 2) * width
-            ax.bar(x, heights, width * 0.92, color=SERIES_COLORS.get(n), label=LABELS.get(n, n),
+            ax.bar(x, heights, width * 0.92, color=colors.get(n), label=labels.get(n, n),
                    edgecolor="#fcfcfb", linewidth=1)
         ax.set_xticks(range(len(SIZE_BUCKETS)),
                       [f"{b} jobs" for b in SIZE_BUCKETS])
         _setup_axes(ax, f"Slowdown by job size at load {report['analysis_load']:.0%}",
                     "Job footprint tercile (duration x dominant share)", "Mean slowdown")
-        ax.legend(frameon=False, fontsize=9, ncols=len(names))
+        ax.legend(frameon=False, fontsize=9, loc="upper left", bbox_to_anchor=(1.01, 1))
         fig.tight_layout()
         fig.savefig(output / "slowdown_by_size.png", dpi=150)
         plt.close(fig)
         written.append("slowdown_by_size.png")
 
-    if train_rows:
+    if any(train_rows.values()):
         fig, ax = plt.subplots(figsize=(7.5, 4.2), facecolor="#fcfcfb")
         ax.set_facecolor("#fcfcfb")
-        it = [int(r["iteration"]) for r in train_rows]
-        ax.plot(it, [float(r["mean_slowdown"]) for r in train_rows], color="#2a78d6",
-                linewidth=1, alpha=0.45, label="Train (sampled policy)")
-        val = [(int(r["iteration"]), float(r["val_slowdown"])) for r in train_rows
-               if r["val_slowdown"]]
-        if val:
-            ax.plot(*zip(*val), color="#2a78d6", marker="o", markersize=5, linewidth=2,
-                    label="Validation (greedy)")
-        sjf = report.get("training", {}).get("sjf_val_slowdown")
+        for n, rows in train_rows.items():
+            if not rows:
+                continue
+            it = [int(r["iteration"]) for r in rows]
+            ax.plot(it, [float(r["mean_slowdown"]) for r in rows], color=colors.get(n),
+                    linewidth=1, alpha=0.3)
+            val = [(int(r["iteration"]), float(r["val_slowdown"])) for r in rows
+                   if r["val_slowdown"]]
+            if val:
+                ax.plot(*zip(*val), color=colors.get(n), marker=markers.get(n), markersize=4,
+                        linewidth=2, label=f"{labels.get(n, n)} validation (greedy)")
+        sjf = next((t.get("sjf_val_slowdown") for t in report.get("training", {}).values()
+                    if t.get("sjf_val_slowdown")), None)
         if sjf:
-            ax.axhline(sjf, color="#eb6834", linewidth=1.5, linestyle="--",
+            ax.axhline(sjf, color=SERIES_COLORS["sjf"], linewidth=1.5, linestyle="--",
                        label="SJF (validation)")
-        conv = report.get("training", {}).get("iterations_to_convergence")
-        if conv:
-            ax.axvline(conv - 1, color="#c3c2b7", linewidth=1)
-            ax.annotate("converged", (conv - 1, 1), xycoords=("data", "axes fraction"),
-                        xytext=(4, -12), textcoords="offset points", fontsize=9,
-                        color="#52514e")
         _log_y(ax)
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
-        _setup_axes(ax, "Training curve", "Iteration", "Mean slowdown")
+        _setup_axes(ax, "Training curves (faint: sampled training episodes)", "Iteration",
+                    "Mean slowdown")
         ax.legend(frameon=False, fontsize=9)
         fig.tight_layout()
         fig.savefig(output / "training_curve.png", dpi=150)
@@ -278,11 +356,17 @@ def plot_all(report: Mapping, train_rows: Sequence[Mapping[str, str]], output: P
 def render(report: Mapping) -> str:
     loads = report["loads"]
     names = list(report["by_load"][str(loads[0])])
-    header = "| Load | " + " | ".join(LABELS.get(n, n) for n in names) + " |"
+    labels = labels_for(report)
+    header = "| Load | " + " | ".join(labels.get(n, n) for n in names) + " |"
     rule = "| ---: | " + " | ".join("---:" for _ in names) + " |"
-    model = LABELS.get(report.get("model", "deeprm"), report.get("model"))
-    lines = [f"# {model} evaluation ({report['jobsets_per_load']} test jobsets per load, "
-             f"regime: {report['regime']})", "", "## Mean job slowdown", "", header, rule]
+    models = " vs ".join(labels.get(m, m) for m in report.get("models", []))
+    lines = [f"# Evaluation: {models} ({report['jobsets_per_load']} test jobsets per load, "
+             f"regime: {report['regime']}, workload: {report.get('workload', 'typed')})"]
+    if report.get("skipped_loads"):
+        lines += ["", "Skipped loads above the arrival process's maximum "
+                  f"({report['max_load']:.0%}): "
+                  + ", ".join(f"{x:.0%}" for x in report["skipped_loads"])]
+    lines += ["", "## Mean job slowdown", "", header, rule]
     for x in loads:
         row = report["by_load"][str(x)]
         lines.append(f"| {x:.0%} | " + " | ".join(f"{row[n]['mean_slowdown']:.3f}"
@@ -311,7 +395,7 @@ def render(report: Mapping) -> str:
         lines.append(f"| {x:.0%} | " + " | ".join(f"{row[n]['withhold_rate']:.1%}"
                                                    for n in names) + " |")
     issues = [
-        f"{LABELS.get(n, n)} @ {x:.0%}: {r['truncated_episodes']} truncated episodes, "
+        f"{labels.get(n, n)} @ {x:.0%}: {r['truncated_episodes']} truncated episodes, "
         f"{r['unfinished_jobs']} unfinished, {r['dropped_jobs']} dropped jobs"
         for x in loads
         for n, r in report["by_load"][str(x)].items()
@@ -338,17 +422,18 @@ def render(report: Mapping) -> str:
             s = a["slowdown_by_size"]
             ratio = a["withheld_footprint_ratio"]
             lines.append(
-                f"| {LABELS.get(n, n)} | "
+                f"| {labels.get(n, n)} | "
                 + " | ".join("n/a" if s[b] is None else f"{s[b]:.3f}" for b in SIZE_BUCKETS)
                 + f" | {a['withhold_rate']:.1%} | "
                 + ("n/a" if ratio is None else f"{ratio:.2f}")
                 + " |"
             )
-    t = report.get("training")
-    if t:
+    for n, t in report.get("training", {}).items():
+        if not t:
+            continue
         lines += [
             "",
-            "## Training cost",
+            f"## Training cost: {labels.get(n, n)}",
             "",
             f"- Iterations run: {t['iterations']}",
             f"- Seconds per iteration: mean {t['mean_iteration_seconds']:.2f}, "
@@ -361,14 +446,19 @@ def render(report: Mapping) -> str:
         if t.get("best_val_iteration") is not None:
             lines.append(f"- Best validation slowdown {t['best_val_slowdown']:.3f} at iteration "
                          f"{t['best_val_iteration']} (SJF on validation: "
-                         f"{t.get('sjf_val_slowdown', float('nan')):.3f})")
+                         f"{t.get('sjf_val_slowdown') or float('nan'):.3f})")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--checkpoint", default="artifacts/deeprm/best.pt")
-    parser.add_argument("--train-log", help="train_log.csv (default: next to the checkpoint)")
+    parser.add_argument("--checkpoint", nargs="+", default=["artifacts/deeprm/best.pt"],
+                        help="One or more checkpoints trained on the same setup")
+    parser.add_argument("--names", nargs="+",
+                        help="Report name per checkpoint (default: model name, plus "
+                             "masked/unmasked when two share a name)")
+    parser.add_argument("--train-log",
+                        help="train_log.csv for a single checkpoint (default: next to each)")
     parser.add_argument("--output", default="artifacts/deeprm/eval")
     parser.add_argument("--loads", type=float, nargs="+", default=list(DEFAULT_LOADS))
     parser.add_argument("--jobsets", type=int, default=20, help="Test jobsets per load")
@@ -383,32 +473,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--no-plots", action="store_true")
     args = parser.parse_args(argv)
     try:
-        state = load_checkpoint(args.checkpoint)
-        network, cfg = network_from_checkpoint(state)
+        if args.train_log and len(args.checkpoint) > 1:
+            raise ValueError("--train-log works with a single checkpoint only.")
+        states = [load_checkpoint(path) for path in args.checkpoint]
+        loaded = [network_from_checkpoint(state) for state in states]
+        cfgs = [cfg for _, cfg in loaded]
+        check_comparable(cfgs)
+        keys = model_keys(cfgs, args.names)
+        cfg = cfgs[0]
         gen_cfg: GeneratorConfig = generator_config(cfg)
         if args.regime:
             gen_cfg = replace(gen_cfg, arrival=replace(gen_cfg.arrival, regime=args.regime))
         seed = cfg.seed if args.seed is None else args.seed
         base = JobTraceGenerator(gen_cfg)
-        loads = [round(x, 4) for x in args.loads]
+        requested = [round(x, 4) for x in args.loads]
+        loads = [x for x in requested if x <= base.max_load + 1e-9]
+        if not loads:
+            raise ValueError(f"Every load is above this workload's maximum {base.max_load:.3f}.")
         target = args.analysis_load or float(np.mean(cfg.train_loads))
         analysis_load = min(loads, key=lambda x: abs(x - target))
 
         report: dict = {
-            "checkpoint": args.checkpoint,
+            "checkpoints": dict(zip(keys, args.checkpoint)),
+            "models": keys,
+            "labels": {k: model_label(k) for k in keys},
+            "masking": {k: c.action_masking for k, c in zip(keys, cfgs)},
             "regime": gen_cfg.arrival.regime,
+            "workload": gen_cfg.workload,
             "loads": loads,
+            "skipped_loads": [x for x in requested if x not in loads],
+            "max_load": base.max_load if np.isfinite(base.max_load) else None,
             "jobsets_per_load": args.jobsets,
-            "model": model_name(cfg),
             "seed": seed,
             "greedy": not args.sample,
             "analysis_load": analysis_load,
             "by_load": {},
         }
+        labels = labels_for(report)
         for load in loads:
-            policies = {model_name(cfg): NetworkPolicy(network, greedy=not args.sample, seed=seed),
-                        **heuristics(seed, args.tetris_weight)}
-            results = evaluate_load(policies, cfg, base.with_load(load), args.jobsets, seed)
+            policies = {
+                **{k: NetworkPolicy(net, greedy=not args.sample, seed=seed)
+                   for k, (net, _) in zip(keys, loaded)},
+                **heuristics(seed, args.tetris_weight),
+            }
+            results = evaluate_load(policies, cfg, base.with_load(load), args.jobsets, seed,
+                                    dict(zip(keys, cfgs)))
             if load == analysis_load:
                 report["size_analysis"] = size_analysis(results)
             report["by_load"][str(load)] = {
@@ -416,16 +525,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for n, r in results.items()
             }
             print(f"load {load:.0%}: " + ", ".join(
-                f"{LABELS[n]} {r['mean_slowdown']:.3f}" for n, r in results.items()), flush=True)
+                f"{labels.get(n, n)} {r['mean_slowdown']:.3f}" for n, r in results.items()),
+                flush=True)
 
-        log_path = Path(args.train_log) if args.train_log else (
-            Path(args.checkpoint).parent / "train_log.csv")
-        train_rows = list(csv.DictReader(log_path.open())) if log_path.exists() else []
-        if train_rows:
-            report["training"] = {
-                **convergence(train_rows, args.convergence_window, args.convergence_tolerance),
-                "sjf_val_slowdown": state.get("sjf_val_slowdown"),
-            }
+        train_rows: dict[str, list] = {}
+        report["training"] = {}
+        for key, path, state in zip(keys, args.checkpoint, states):
+            log_path = Path(args.train_log) if args.train_log else (
+                Path(path).parent / "train_log.csv")
+            rows = list(csv.DictReader(log_path.open())) if log_path.exists() else []
+            train_rows[key] = rows
+            if rows:
+                report["training"][key] = {
+                    **convergence(rows, args.convergence_window, args.convergence_tolerance),
+                    "sjf_val_slowdown": state.get("sjf_val_slowdown"),
+                }
     except (OSError, ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

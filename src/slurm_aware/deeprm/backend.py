@@ -6,9 +6,11 @@ backend (e.g. the systems team's allocator or Slurm) implements the same five
 methods; it needs no image code, since `canvas` has a default built from
 `available`.
 
-Allocation is fixed and non-preemptive: a job placed at time `now` holds its
-demand over `[now, now + duration)`. The backend sees a lookahead window of
-`horizon` timesteps, so durations longer than `horizon` cannot be placed.
+Allocation is fixed and non-preemptive: a job placed at time `now` with offset `o`
+holds its demand over `[now + o, now + o + duration)`. Offset 0 (start now) is the
+default; the paper's environment instead reserves the earliest offset where the job
+fits. The backend sees a lookahead window of `horizon` timesteps, so a job must end
+inside it.
 """
 
 from __future__ import annotations
@@ -35,8 +37,8 @@ class ClusterBackend(ABC):
         """Free units, shape (horizon, n_resources); row 0 is the current timestep."""
 
     @abstractmethod
-    def allocate(self, job: Job, now: int) -> bool:
-        """Start `job` at `now` if its demand fits for its whole duration; False if not."""
+    def allocate(self, job: Job, now: int, offset: int = 0) -> bool:
+        """Start `job` at `now + offset` if its demand fits for its whole duration."""
 
     @abstractmethod
     def advance_to(self, now: int) -> None:
@@ -47,12 +49,22 @@ class ClusterBackend(ABC):
 
     @abstractmethod
     def running(self) -> list[Job]:
-        """Jobs currently holding resources."""
+        """Jobs holding resources now or reserved to start later in the window."""
 
-    def fits(self, job: Job) -> bool:
-        if job.duration > self.horizon:
+    def fits(self, job: Job, offset: int = 0) -> bool:
+        if offset < 0 or offset + job.duration > self.horizon:
             return False
-        return bool(np.all(self.available()[: job.duration] >= np.array(job.demand)))
+        window = self.available()[offset : offset + job.duration]
+        return bool(np.all(window >= np.array(job.demand)))
+
+    def earliest_offset(self, job: Job) -> int | None:
+        """First offset in the window at which `job` fits for its whole duration."""
+        free = self.available()
+        demand = np.array(job.demand)
+        for offset in range(self.horizon - job.duration + 1):
+            if np.all(free[offset : offset + job.duration] >= demand):
+                return offset
+        return None
 
     def canvas(self) -> list[np.ndarray]:
         """Per-resource image, shape (capacity, horizon); used units are 1, from the top."""
@@ -88,21 +100,21 @@ class InProcessBackend(ClusterBackend):
     def available(self) -> np.ndarray:
         return self._free.copy()
 
-    def allocate(self, job: Job, now: int) -> bool:
+    def allocate(self, job: Job, now: int, offset: int = 0) -> bool:
         if now != self.now:
             raise ValueError(f"Backend is at time {self.now}, not {now}.")
-        if job.job_id in self._running or not self.fits(job):
+        if job.job_id in self._running or not self.fits(job, offset):
             return False
-        span = slice(0, job.duration)
+        span = slice(offset, offset + job.duration)
         self._free[span] -= np.array(job.demand)
         for r, units in enumerate(job.demand):
             if not units:
                 continue
             owner = self._owner[r]
-            for t in range(job.duration):
+            for t in range(offset, offset + job.duration):
                 rows = np.flatnonzero(owner[:, t] == 0)[:units]
                 owner[rows, t] = job.job_id + 1
-        self._running[job.job_id] = (job, now)
+        self._running[job.job_id] = (job, now + offset)
         self._shade_of[job.job_id] = float(self.shades[self._next_shade % len(self.shades)])
         self._next_shade += 1
         return True

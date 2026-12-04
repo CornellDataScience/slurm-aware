@@ -44,7 +44,12 @@ from slurm_aware.deeprm.env import (
     run_episode,
     summarize_scheduling_metrics,
 )
-from slurm_aware.deeprm.generator import GeneratorConfig, JobTraceGenerator, jobset_seed
+from slurm_aware.deeprm.generator import (
+    GeneratorConfig,
+    JobTraceGenerator,
+    jobset_seed,
+    paper_generator_config,
+)
 from slurm_aware.deeprm.jobs import Job
 from slurm_aware.deeprm.policy import (
     AttentionPolicy,
@@ -81,6 +86,11 @@ class TrainConfig:
     backlog_size: int = 60
     lookahead: int = 20
     max_time: int = 500
+    # Paper mode (see env.py): one timestep per wait, earliest-fit placement, and a
+    # bounded backlog. The defaults keep this repo's event clock and start-now rule.
+    clock: str = "event"
+    placement: str = "now"
+    drop_overflow: bool = False
     # Network. "mlp" is the paper's DeepRM network; "attn-sched" is AttentionPolicy.
     policy: str = "mlp"
     # Observation fed to the policy: None picks "image" for mlp, "features" for attn-sched.
@@ -132,8 +142,22 @@ def observation_mode(cfg: TrainConfig) -> str:
 
 def env_config(cfg: TrainConfig) -> EnvConfig:
     return EnvConfig(
-        cfg.num_slots, cfg.backlog_size, cfg.lookahead, cfg.max_time, observation_mode(cfg)
+        cfg.num_slots, cfg.backlog_size, cfg.lookahead, cfg.max_time, observation_mode(cfg),
+        cfg.clock, cfg.placement, cfg.drop_overflow,
     )
+
+
+# Settings of the original DeepRM code (hongzimao/deeprm parameters.py and
+# environment.py) that differ from this repo's defaults. The workload comes from
+# `paper_generator_config`; T = 20, backlog 60, one hidden layer of 20 units and the
+# optimizer already match. The original has no action masking.
+PAPER_SETTINGS = {
+    "num_slots": 5,
+    "clock": "step",
+    "placement": "earliest",
+    "drop_overflow": True,
+    "action_masking": False,
+}
 
 
 def make_env(cfg: TrainConfig, **kwargs) -> DeepRMEnv:
@@ -542,12 +566,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", default=d.output)
     parser.add_argument("--seed", type=int, default=d.seed)
     parser.add_argument("--generator-config", help="GeneratorConfig JSON (default: built-in)")
+    parser.add_argument("--paper", action="store_true",
+                        help="Original DeepRM setup: its workload, 5 slots, one-timestep "
+                             "clock, earliest-fit placement, bounded backlog, no masking")
     parser.add_argument("--regime", choices=("steady", "bursty", "diurnal"),
                         help="Override the generator's arrival regime")
     parser.add_argument("--train-loads", type=float, nargs="+", default=list(d.train_loads))
     parser.add_argument("--num-jobsets", type=int, default=d.num_jobsets)
     parser.add_argument("--val-jobsets", type=int, default=d.val_jobsets)
-    parser.add_argument("--num-slots", type=int, default=d.num_slots)
+    parser.add_argument("--num-slots", type=int, help=f"Default {d.num_slots} (5 with --paper)")
     parser.add_argument("--backlog-size", type=int, default=d.backlog_size)
     parser.add_argument("--lookahead", type=int, default=d.lookahead)
     parser.add_argument("--max-time", type=int, default=d.max_time)
@@ -561,7 +588,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--attention-heads", type=int, default=d.attention_heads)
     parser.add_argument("--attention-layers", type=int, default=d.attention_layers)
     parser.add_argument("--action-masking", action=argparse.BooleanOptionalAction,
-                        default=d.action_masking, help="Exclude empty and non-fitting slots")
+                        help="Exclude empty and non-fitting slots (default: on; off with "
+                             "--paper)")
     parser.add_argument("--episodes-per-jobset", type=int, default=d.episodes_per_jobset)
     parser.add_argument("--iterations", type=int, default=d.iterations)
     parser.add_argument("--lr", type=float, default=d.lr)
@@ -574,9 +602,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--resume", help="Checkpoint to continue from (e.g. .../latest.pt)")
     args = parser.parse_args(argv)
     try:
+        if args.paper and args.generator_config:
+            raise ValueError("--paper sets the workload; drop --generator-config.")
         generator = (
             json.loads(Path(args.generator_config).read_text()) if args.generator_config else None
         )
+        mode = dict(PAPER_SETTINGS) if args.paper else {}
+        if args.paper:
+            generator = paper_generator_config().to_dict()
+        if args.num_slots is not None:
+            mode["num_slots"] = args.num_slots
+        if args.action_masking is not None:
+            mode["action_masking"] = args.action_masking
         if args.regime:
             gen = GeneratorConfig.from_dict(generator) if generator else GeneratorConfig()
             generator = replace(gen, arrival=replace(gen.arrival, regime=args.regime)).to_dict()
@@ -587,7 +624,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             train_loads=tuple(args.train_loads),
             num_jobsets=args.num_jobsets,
             val_jobsets=args.val_jobsets,
-            num_slots=args.num_slots,
             backlog_size=args.backlog_size,
             lookahead=args.lookahead,
             max_time=args.max_time,
@@ -598,7 +634,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             embed_dim=args.embed_dim,
             attention_heads=args.attention_heads,
             attention_layers=args.attention_layers,
-            action_masking=args.action_masking,
             episodes_per_jobset=args.episodes_per_jobset,
             iterations=args.iterations,
             lr=args.lr,
@@ -608,6 +643,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             eval_every=args.eval_every,
             checkpoint_every=args.checkpoint_every,
             workers=args.workers,
+            **mode,
         )
         result = train(cfg, resume=args.resume)
     except (OSError, ValueError, KeyError) as exc:

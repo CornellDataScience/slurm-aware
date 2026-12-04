@@ -128,6 +128,7 @@ def record_episode(
             "timesteps": env.time,
             "truncated": env.truncated,
             "unfinished": sum(r.finish is None for r in env.records.values()),
+            "dropped": len(env.dropped),
         },
     }
 
@@ -185,6 +186,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "regime": gen_cfg.arrival.regime,
         "greedy": not args.sample,
         "action_masking": network.action_masking,
+        "placement": cfg.placement,
+        "clock": cfg.clock,
     }
     name = model_name(cfg) if args.policy == "model" else args.policy
     output = Path(args.output or

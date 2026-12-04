@@ -52,16 +52,39 @@ references. Test evaluation includes FIFO in all reports and comparison plots.
 
 ## What changed from the paper
 
-| Aspect | Paper | Here |
-| --- | --- | --- |
-| Durations | 80% short / 20% long, bimodal | log-normal per job type, rounded, clipped to `[1, T]` |
-| Arrivals | Bernoulli per timestep | Poisson count per timestep; `steady`, `bursty` or `diurnal` rate |
-| Resources | 2 generic, 10 units each | any named set; default CPU 10, GPU 4, memory 16 units |
-| Demands | random dominant resource | job types with correlated per-resource ranges |
-| Load | sweep ~10%–190% | same, defined on the bottleneck resource |
-| Cluster state | built into the env | behind a swappable `ClusterBackend` |
-| Clock | one timestep per void/invalid action | jump to the next arrival or completion |
-| Backlog | bounded, overflow dropped | unbounded; observation count saturates |
+| Aspect | Paper | Here (default) | `--paper` |
+| --- | --- | --- | --- |
+| Durations | 80% short / 20% long, bimodal | log-normal per job type, rounded, clipped to `[1, T]` | paper |
+| Arrivals | Bernoulli per timestep | Poisson count per timestep; `steady`, `bursty` or `diurnal` rate | paper |
+| Resources | 2 generic, 10 units each | any named set; default CPU 10, GPU 4, memory 16 units | paper (named cpu, mem) |
+| Demands | random dominant resource | job types with correlated per-resource ranges | paper |
+| Visible slots | 5 (code default) | 10 | 5 |
+| Load | sweep ~10%–190% | same, defined on the bottleneck resource | same; Bernoulli caps it at ~185% |
+| Placement | earliest fit within the window | start now only | paper |
+| Cluster state | built into the env | behind a swappable `ClusterBackend` | same |
+| Clock | one timestep per void/invalid action | jump to the next arrival or completion | paper |
+| Backlog | bounded, overflow dropped | unbounded; observation count saturates | paper |
+| Masking | none | on for new runs | off |
+
+### Paper mode (`--paper`)
+
+`slurm-deeprm-train --paper` reproduces the setup of the original code
+([hongzimao/deeprm](https://github.com/hongzimao/deeprm), MIT): its job
+distribution (`paper_generator_config`, the code's `bi_model_dist`), 5 visible
+slots, a one-timestep clock, earliest-fit placement and a bounded backlog, with no
+action masking. Use it to check that our DeepRM reproduces the paper's result before
+comparing it on our workload. The settings come from the code's `parameters.py` and
+`environment.py`; where the code and the paper's text could differ (e.g. the number
+of slots), the code wins. Two small deviations remain: the original never tries
+the last offset `T - duration` when placing a job (an off-by-one), and it ends
+episodes when arrivals stop (`no_new_job`) instead of when the system empties;
+here every in-window offset is tried and episodes run until empty or `max_time`.
+
+Each option also works alone: `EnvConfig(clock="step")`, `placement="earliest"`,
+`drop_overflow=True`, and `GeneratorConfig(workload="paper",
+arrival_process="bernoulli")`. With earliest-fit placement, any visible job that
+fits somewhere in the window is a valid action (and unmasked); "withheld" still
+means waiting while a job could start *now*, as for the heuristics.
 
 The environment retains M visible job slots, a backlog count, the `{void, 1..M}`
 actions, time frozen while valid jobs are scheduled, and the slowdown objective.
@@ -216,6 +239,15 @@ uv run --extra deeprm slurm-deeprm-train --output artifacts/deeprm --resume arti
 # Evaluate on held-out jobsets at loads 10%..190%
 uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm/best.pt --output artifacts/deeprm/eval
 
+# Compare several models trained on the same setup in one report and set of plots
+uv run --extra deeprm slurm-deeprm-evaluate \
+  --checkpoint artifacts/deeprm-ours/best.pt artifacts/attn-sched/best.pt artifacts/deeprm-attention/best.pt \
+  --output artifacts/eval/ours
+
+# Reproduce the paper: train DeepRM in paper mode, then evaluate it there
+uv run --extra deeprm slurm-deeprm-train --paper --train-loads 0.5 1.0 1.5 --output artifacts/deeprm-paper
+uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm-paper/best.pt --output artifacts/eval/paper
+
 # Step through one episode's decisions in the browser (DeepRM or attn-sched checkpoint)
 uv run --extra deeprm slurm-deeprm-visualize --checkpoint artifacts/deeprm/best.pt --jobset 0
 ```
@@ -244,6 +276,14 @@ iterations.
 **Evaluation** writes:
 - `evaluation.md` and `evaluation.json`
 - `slowdown_vs_load.png`, `slowdown_by_size.png` and `training_curve.png`
+
+`--checkpoint` takes several checkpoints. They must share the workload, environment
+rules and seed (evaluation refuses otherwise), and each runs with its own
+observation and masking setting on the same test jobsets as the heuristics. Models
+are named `deeprm` or `attn-sched`, with `-masked`/`-unmasked` added when two share a
+name, or as given by `--names`. Every table and plot has one series per model, and
+the training-curve plot shows each model's validation curve. Loads above a Bernoulli
+workload's maximum are skipped and listed in the report.
 
 The withholding analysis reports three things:
 - *withhold rate*: the share of time-advancing decisions taken while some visible
