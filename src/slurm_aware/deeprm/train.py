@@ -91,6 +91,8 @@ class TrainConfig:
     clock: str = "event"
     placement: str = "now"
     drop_overflow: bool = False
+    # Excessive-wait penalty in the reward (env.multi_objective_reward); 0 = slowdown only.
+    fairness_weight: float = 0.0
     # Network. "mlp" is the paper's DeepRM network; "attn-sched" is AttentionPolicy.
     policy: str = "mlp"
     # Observation fed to the policy: None picks "image" for mlp, "features" for attn-sched.
@@ -103,6 +105,9 @@ class TrainConfig:
     attention_layers: int = 1  # attn-sched only; 0 = shared encoders without attention
     # Give empty and non-fitting slots probability 0 (both policies).
     action_masking: bool = True
+    # Start from another checkpoint's policy weights (fresh optimizer and iteration count),
+    # e.g. to fine-tune a trained model under a different reward.
+    init_from: str | None = None
     # REINFORCE
     episodes_per_jobset: int = 20
     iterations: int = 1000
@@ -143,7 +148,7 @@ def observation_mode(cfg: TrainConfig) -> str:
 def env_config(cfg: TrainConfig) -> EnvConfig:
     return EnvConfig(
         cfg.num_slots, cfg.backlog_size, cfg.lookahead, cfg.max_time, observation_mode(cfg),
-        cfg.clock, cfg.placement, cfg.drop_overflow,
+        cfg.clock, cfg.placement, cfg.drop_overflow, cfg.fairness_weight,
     )
 
 
@@ -431,6 +436,13 @@ def train(
         optimizer.load_state_dict(state["optimizer"])
         start, best, elapsed = state["iteration"] + 1, state["best_val_slowdown"], state["elapsed"]
         log(f"Resumed from {resume} at iteration {start}.")
+    elif cfg.init_from:
+        source = network_from_checkpoint(load_checkpoint(cfg.init_from))[0]
+        try:
+            network.load_state_dict(source.state_dict())
+        except RuntimeError as exc:
+            raise ValueError(f"{cfg.init_from} has a different network: {exc}") from exc
+        log(f"Initialized policy weights from {cfg.init_from}.")
 
     train_sets = build_jobsets(cfg, "train", cfg.num_jobsets)
     val_sets = build_jobsets(cfg, "val", cfg.val_jobsets)
@@ -578,6 +590,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--backlog-size", type=int, default=d.backlog_size)
     parser.add_argument("--lookahead", type=int, default=d.lookahead)
     parser.add_argument("--max-time", type=int, default=d.max_time)
+    parser.add_argument("--fairness-weight", type=float, default=d.fairness_weight,
+                        help="Penalty on waits past 20 timesteps (0 = slowdown reward only)")
     parser.add_argument("--policy", choices=POLICIES + tuple(POLICY_ALIASES), default=d.policy,
                         help="mlp (the paper's DeepRM) or attn-sched (attention over jobs)")
     parser.add_argument("--observation", choices=("image", "features"),
@@ -600,6 +614,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--checkpoint-every", type=int, default=d.checkpoint_every)
     parser.add_argument("--workers", type=int, default=d.workers, help="0 = no subprocesses")
     parser.add_argument("--resume", help="Checkpoint to continue from (e.g. .../latest.pt)")
+    parser.add_argument("--init-from",
+                        help="Start a new run from this checkpoint's policy weights")
     args = parser.parse_args(argv)
     try:
         if args.paper and args.generator_config:
@@ -627,6 +643,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             backlog_size=args.backlog_size,
             lookahead=args.lookahead,
             max_time=args.max_time,
+            fairness_weight=args.fairness_weight,
             policy=args.policy,
             observation=args.observation,
             hidden_sizes=tuple(args.hidden_sizes),
@@ -643,6 +660,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             eval_every=args.eval_every,
             checkpoint_every=args.checkpoint_every,
             workers=args.workers,
+            init_from=args.init_from,
             **mode,
         )
         result = train(cfg, resume=args.resume)

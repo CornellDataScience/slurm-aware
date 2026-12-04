@@ -66,3 +66,18 @@ def test_invalid_reward_parameters(parameter, value):
 def test_scales_must_be_positive(parameter):
     with pytest.raises(ValueError):
         make_env().multi_objective_reward(1, **{parameter: 0})
+
+
+def test_step_uses_fairness_reward_only_when_weighted():
+    jobs = [Job(0, 0, 30, (1,)), Job(1, 0, 1, (1,))]
+    for weight in (0.0, 2.0):
+        env = DeepRMEnv(ClusterSpec(("cpu",), (1,)),
+                        EnvConfig(num_slots=2, lookahead=30, max_time=100, fairness_weight=weight))
+        env.reset(jobs)
+        env.step(1)  # job 0 runs for 30 steps; job 1 waits past the 20-step allowance
+        expected = env.multi_objective_reward(30, fairness_weight=weight)
+        _, reward, *_ = env.step(0)
+        assert reward == pytest.approx(expected)
+        assert (reward < -30 * (1 / 30 + 1)) == (weight > 0)
+    with pytest.raises(ValueError):
+        EnvConfig(fairness_weight=-1)

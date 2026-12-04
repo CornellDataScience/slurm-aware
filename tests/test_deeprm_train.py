@@ -173,3 +173,26 @@ def test_cli_rejects_generator_longer_than_lookahead(tmp_path, capsys):
     assert main(["--output", str(tmp_path / "x"), "--lookahead", "10", "--iterations", "1",
                  "--workers", "0"]) == 2
     assert "max_duration" in capsys.readouterr().err
+
+
+def test_init_from_copies_weights_into_a_new_run(tmp_path):
+    from dataclasses import replace
+
+    from slurm_aware.deeprm.train import network_from_checkpoint
+
+    base = small_cfg(tmp_path, iterations=1)
+    train(base, log=lambda *_: None)
+    source = tmp_path / "run" / "latest.pt"
+    # lr 0: one iteration writes a checkpoint without moving the weights.
+    tuned = replace(base, output=str(tmp_path / "tuned"), lr=0.0, init_from=str(source),
+                    fairness_weight=0.1)
+    messages = []
+    train(tuned, log=messages.append)
+    assert any("Initialized policy weights" in m for m in messages)
+    old = network_from_checkpoint(load_checkpoint(source))[0].state_dict()
+    new_state = load_checkpoint(tmp_path / "tuned" / "latest.pt")
+    assert new_state["iteration"] == 0 and new_state["train_config"]["init_from"] == str(source)
+    new = network_from_checkpoint(new_state)[0].state_dict()
+    assert all(torch.equal(old[k], new[k]) for k in old)
+    with pytest.raises(ValueError):
+        train(replace(tuned, hidden_sizes=(7,), output=str(tmp_path / "bad")), log=lambda *_: None)

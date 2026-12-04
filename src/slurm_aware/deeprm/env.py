@@ -67,6 +67,8 @@ class EnvConfig:
     clock: str = "event"  # "step" = the paper's one timestep per wait
     placement: str = "now"  # "earliest" = the paper's earliest fit in the window
     drop_overflow: bool = False  # True = the paper's bounded backlog, overflow dropped
+    # Weight of the excessive-wait cost in multi_objective_reward; 0 = slowdown only.
+    fairness_weight: float = 0.0
 
     def __post_init__(self) -> None:
         if min(self.num_slots, self.lookahead, self.max_time) < 1 or self.backlog_size < 0:
@@ -77,6 +79,8 @@ class EnvConfig:
             raise ValueError(f"clock must be one of {CLOCKS}.")
         if self.placement not in PLACEMENTS:
             raise ValueError(f"placement must be one of {PLACEMENTS}.")
+        if not isfinite(self.fairness_weight) or self.fairness_weight < 0:
+            raise ValueError("fairness_weight must be finite and >= 0.")
 
 
 @dataclass(frozen=True)
@@ -177,7 +181,7 @@ class DeepRMEnv:
         Defaults allow 20 timesteps of waiting before the aging penalty begins;
         weights and fixed positive cost scales are experimental tuning values.
         Utilization remains an evaluation metric; see docs/reward-design-proposal.md.
-        This method does not change the reward selected by step().
+        step() uses it when EnvConfig.fairness_weight > 0.
         """
         nonnegative = (elapsed, slowdown_weight, fairness_weight, fairness_threshold)
         positive = (slowdown_scale, fairness_scale, waiting_scale)
@@ -254,7 +258,11 @@ class DeepRMEnv:
                 self.config.max_time,
             )
         elapsed = next_time - self.time
-        reward = self.deeprm_baseline_reward(elapsed)
+        weight = self.config.fairness_weight
+        reward = (
+            self.multi_objective_reward(elapsed, fairness_weight=weight)
+            if weight > 0 else self.deeprm_baseline_reward(elapsed)
+        )
         self.backend.advance_to(next_time)
         self.time = next_time
         self._process_events()

@@ -126,6 +126,22 @@ jump. New arrivals are charged only from their arrival time onward. With
 `gamma = 1`, the return of a completed episode is exactly negative total slowdown.
 Training's optional discount `gamma < 1` remains per decision, not per time unit.
 
+`--fairness-weight w` (default 0, the reward above) switches `step()` to
+`multi_objective_reward`: the same slowdown cost plus `w` times a cost on jobs that
+have waited more than 20 timesteps (see `docs/reward-design-proposal.md`). Trained
+from scratch, even `w = 0.1` makes attn-sched stop holding back jobs and behave like
+SJF. Fine-tuning a trained model works better: `--init-from` copies its weights
+into a new run, e.g.
+
+```sh
+uv run --extra deeprm slurm-deeprm-train --policy attn-sched --fairness-weight 0.1 \
+  --init-from artifacts/attn-sched/best.pt --iterations 300 --output artifacts/attn-sched-ft0.1
+```
+
+On our workload that halves how often it holds back, cuts the p99 wait by 20–25%,
+and keeps a lower mean slowdown than SJF from 50% load up. `best.pt` is still
+picked by validation slowdown, so evaluate `latest.pt` for a fine-tuned run.
+
 The episode terminates when all jobs finish. If the next event is beyond
 `max_time`, it advances only to that limit and truncates. Completions exactly at
 the limit are processed first, so an otherwise finished episode terminates
