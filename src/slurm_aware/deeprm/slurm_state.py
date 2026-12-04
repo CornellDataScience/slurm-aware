@@ -91,6 +91,10 @@ class Node:
     available: bool
 
 
+def fits_inventory(demand: Resources, nodes: dict[str, Node]) -> bool:
+    return any(all(v <= c for v, c in zip(demand, n.capacity)) for n in nodes.values())
+
+
 def read_nodes(rows: list[dict], partition: str) -> dict[str, Node]:
     nodes = {}
     for row in rows:

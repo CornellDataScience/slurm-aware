@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from slurm_aware.deeprm.backend import InProcessBackend
@@ -18,9 +19,11 @@ from slurm_aware.deeprm.env import EnvConfig, encode_observation
 from slurm_aware.deeprm.jobs import ClusterSpec, Job
 from slurm_aware.deeprm.policy import PolicyNetwork
 from slurm_aware.deeprm.slurm_state import (
+    Candidate,
     Node,
     Resources,
     capture,
+    fits_inventory,
     number,
     queue,
     read_nodes,
@@ -134,23 +137,37 @@ def recommend(policy: AdapterPolicy, snapshot: dict, partition: str, tick: int) 
     now = number(snapshot.get("captured_at"))
     if snapshot.get("version") != 1 or not now or tick < 1:
         raise ValueError("expected snapshot version 1, UNIX captured_at and positive tick seconds")
-    spec, cfg = policy.spec, policy.config
     jobs = snapshot["jobs"]
     nodes = read_nodes(snapshot["nodes"], partition)
     pending, skipped = queue(jobs, partition, now)
+    supported = [j for j in pending if fits_inventory(j.demand, nodes)]
+    if len(supported) < len(pending):
+        skipped["exceeds_node_capacity"] += len(pending) - len(supported)
+    obs, visible = decision_view(policy, nodes, jobs, supported, now, tick)
+    return {
+        **policy_choice(policy, obs, visible),
+        "slots": visible,
+        "backlog": max(0, len(supported) - policy.config.num_slots),
+        "skipped": dict(skipped),
+    }
+
+
+def decision_view(
+    policy: AdapterPolicy,
+    nodes: dict[str, Node],
+    running: list[dict],
+    pending: list[Candidate],
+    now: int,
+    tick: int,
+) -> tuple[np.ndarray, list[dict]]:
+    """Encode a sorted, capacity-screened queue from live or simulated state."""
+    spec, cfg = policy.spec, policy.config
     total = tuple(map(sum, zip(*(n.capacity for n in nodes.values()))))
-    backend = cluster_canvas(nodes, jobs, now, tick, spec, cfg.lookahead, total)
+    backend = cluster_canvas(nodes, running, now, tick, spec, cfg.lookahead, total)
     slots: list[Job | None] = []
     visible = []
-    valid = [True] + [False] * cfg.num_slots  # WAIT is always permitted.
-    backlog = 0
-    for job in pending:
-        if not any(all(v <= c for v, c in zip(job.demand, n.capacity)) for n in nodes.values()):
-            skipped["exceeds_node_capacity"] += 1
-            continue
-        if len(slots) == cfg.num_slots:
-            backlog += 1
-            continue
+    backlog = max(0, len(pending) - cfg.num_slots)
+    for job in pending[: cfg.num_slots]:
         duration = min(cfg.lookahead, (job.seconds + tick - 1) // tick)
         model_job = Job(len(slots), 0, duration, scaled(job.demand, total, spec))
         slots.append(model_job)
@@ -159,18 +176,22 @@ def recommend(policy: AdapterPolicy, snapshot: dict, partition: str, tick: int) 
             for n in nodes.values()
             if n.available and all(v <= c - u for v, c, u in zip(job.demand, n.capacity, n.used))
         )
-        valid[len(slots)] = bool(fitting_nodes) and backend.fits(model_job)
         visible.append(
             {
                 "slot": len(slots),
                 "job_id": job.id,
-                "fits": valid[len(slots)],
+                "fits": bool(fitting_nodes) and backend.fits(model_job),
                 "nodes_with_capacity": fitting_nodes,
             }
         )
 
     slots += [None] * (cfg.num_slots - len(slots))
-    obs = encode_observation(spec, cfg, backend.canvas(), slots, backlog)
+    return encode_observation(spec, cfg, backend.canvas(), slots, backlog), visible
+
+
+def policy_choice(policy: AdapterPolicy, obs: np.ndarray, visible: list[dict]) -> dict:
+    valid = [True, *(slot["fits"] for slot in visible)]
+    valid += [False] * (policy.config.num_slots + 1 - len(valid))
     with torch.inference_mode():
         logits = policy.network(torch.from_numpy(obs)[None, :])[0]
         if not torch.isfinite(logits).all():
@@ -187,9 +208,6 @@ def recommend(policy: AdapterPolicy, snapshot: dict, partition: str, tick: int) 
         "decision": "prefer" if selected else "abstain",
         "reason": reason,
         "model_action": action,
-        "slots": visible,
-        "backlog": backlog,
-        "skipped": dict(skipped),
     }
 
 

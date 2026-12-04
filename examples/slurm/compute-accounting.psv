@@ -1,0 +1,6 @@
+JobID|Partition|State|Submit|Eligible|Start|End|ElapsedRaw|TimelimitRaw|ReqNodes|NNodes|ReqTRES|AllocTRES|NodeList|Constraints|Reservation|Restarts|Suspended
+101|compute|COMPLETED|2026-11-01T00:00:00|2026-11-01T00:00:00|2026-11-01T00:00:00|2026-11-01T00:02:00|120|5|1|1|cpu=8,mem=4G,gres/gpu=2,node=1|cpu=8,mem=4G,gres/gpu=2,node=1|worker-a|||0|00:00:00
+102|compute|COMPLETED|2026-11-01T00:00:05|2026-11-01T00:00:10|2026-11-01T00:02:00|2026-11-01T00:03:00|60|3|1|1|cpu=4,mem=4G,gres/gpu=1,node=1|cpu=4,mem=4G,gres/gpu=1,node=1|worker-a|||0|00:00:00
+103|compute|COMPLETED|2026-11-01T00:00:10|2026-11-01T00:00:10|2026-11-01T00:00:20|2026-11-01T00:01:10|50|1|1|1|cpu=4,mem=2G,node=1|cpu=4,mem=2G,node=1|worker-b|||0|00:00:00
+104|compute|CANCELLED|2026-11-01T00:00:05|2026-11-01T00:00:05|Unknown|2026-11-01T00:00:20|0|10|1|0|cpu=1,mem=1G,node=1|||||0|00:00:00
+105_2|compute|COMPLETED|2026-11-01T00:00:00|2026-11-01T00:00:00|2026-11-01T00:03:00|2026-11-01T00:03:40|40|5|1|1|cpu=1,mem=1G,node=1|cpu=1,mem=1G,node=1|worker-b|||0|00:00:00

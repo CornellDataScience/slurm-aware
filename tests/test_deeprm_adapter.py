@@ -163,3 +163,25 @@ def test_unsupported_encoder_rejected(tmp_path):
     torch.save(state, path)
     with pytest.raises(ValueError, match="image"):
         adapter.AdapterPolicy.load(path)
+
+
+def test_replay_cli_with_checkpoint(tmp_path, capsys):
+    from slurm_aware.deeprm import replay
+
+    path = checkpoint(tmp_path / "v2.pt", 2)
+    args = [
+        "--accounting",
+        str(EXAMPLE.with_name("compute-accounting.psv")),
+        "--nodes",
+        str(EXAMPLE),
+        "--checkpoint",
+        str(path),
+        "--partition",
+        "compute",
+        "--tick-seconds",
+        "60",
+    ]
+    assert replay.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["simulated"]["deeprm"]["completed"] == 3
+    assert result["model_sha256"] == adapter.AdapterPolicy.load(path).digest
