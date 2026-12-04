@@ -83,7 +83,8 @@ def record_episode(
             "probs": None,
         }
         if network is not None:
-            probs = network.probabilities(env.observation()[None, :])[0]
+            masks = env.action_mask()[None, :] if network.action_masking else None
+            probs = network.probabilities(env.observation()[None, :], masks)[0]
             step["probs"] = [round(float(p), 4) for p in probs]
         action = int(policy(env))
         _, reward, _, _, info = env.step(action)
@@ -183,6 +184,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "seed": seed,
         "regime": gen_cfg.arrival.regime,
         "greedy": not args.sample,
+        "action_masking": network.action_masking,
     }
     name = model_name(cfg) if args.policy == "model" else args.policy
     output = Path(args.output or

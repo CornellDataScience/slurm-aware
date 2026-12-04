@@ -175,6 +175,20 @@ def test_old_attention_name_still_loads(tmp_path):
     assert model_name(cfg) == "attn-sched" and model_name(TrainConfig()) == "deeprm"
 
 
+def test_attn_sched_action_masking(tmp_path):
+    cfg = small_cfg(tmp_path, action_masking=True)
+    train(cfg, log=lambda *_: None)
+    network, cfg = network_from_checkpoint(load_checkpoint(tmp_path / "run" / "latest.pt"))
+    assert network.action_masking
+    env = make_env(cfg)
+    env.reset([Job(0, 0, 2, (5, 0, 1)), Job(1, 0, 2, (1, 0, 1))])
+    env.step(1)  # job 0 takes every CPU, so job 1 no longer fits
+    mask = env.action_mask()
+    probs = network.probabilities(env.observation()[None], mask[None])[0]
+    assert probs[~mask].sum() == 0 and probs.sum() == pytest.approx(1.0)
+    assert mask[NetworkPolicy(network)(env)]
+
+
 def test_gym_wrapper_accepts_feature_observations():
     pytest.importorskip("gymnasium")
     from slurm_aware.deeprm.generator import JobTraceGenerator

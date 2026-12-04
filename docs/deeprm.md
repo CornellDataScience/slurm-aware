@@ -29,6 +29,27 @@ See the [archive index](../archive/README.md) for the retired and deferred work.
 
 Each module has its own test file (`tests/test_deeprm_*.py`).
 
+Training prints p95/p99 job wait times (in simulation timesteps) and utilization
+for each resource every iteration, and saves them in `train_log.csv` as
+`p95_wait`, `p99_wait`, and `resource_utilization` (a JSON object of fractions).
+Evaluation prints these metrics per policy and load, and includes them in its
+JSON and Markdown reports. Wait percentiles pool jobs across the iteration's
+training episodes or the evaluation's test episodes. Unstarted jobs contribute
+their wait so far at truncation, a lower bound; future arrivals are excluded.
+Utilization is actual resource-unit time divided by capacity times total elapsed
+episode time, from time zero through completion or truncation. It includes initial
+idle time and draining, and clips running jobs' usage at truncation. Resuming an
+older training log adds the new columns with blank historical values.
+
+`FIFO` selects the earliest-arriving visible job, breaking ties by job ID, and
+waits if that job cannot fit; it does not backfill younger jobs. Like the other
+heuristics, it sees only visible slots, not the backlog. Training prints fixed
+SJF and FIFO reference metrics on the same validation jobsets at startup. FIFO's
+validation slowdown, p95/p99 waits, and utilization are also stored in the CSV
+columns prefixed `fifo_val_` and in checkpoint/result `fifo_val_metrics`.
+Validation progress lines compare the learned policy's slowdown with both
+references. Test evaluation includes FIFO in all reports and comparison plots.
+
 ## What changed from the paper
 
 | Aspect | Paper | Here |
@@ -45,6 +66,21 @@ Each module has its own test file (`tests/test_deeprm_*.py`).
 The environment retains M visible job slots, a backlog count, the `{void, 1..M}`
 actions, time frozen while valid jobs are scheduled, and the slowdown objective.
 Training uses REINFORCE with a per-decision baseline.
+New training runs of either model (DeepRM or attn-sched) enable action masking by
+default: empty and non-fitting slots
+receive zero probability. NOP remains valid even when jobs fit, and has probability
+one when nothing fits. Masking prevents invalid selections; it does not guarantee
+better scheduling or force immediate scheduling. The simulator's transitions,
+reward, observations, and network parameter shapes are unchanged.
+
+Training accepts `--action-masking` (default) and `--no-action-masking`. The setting
+is saved in the checkpoint's training configuration and restored on resume,
+including for validation, evaluation, and visualization. Older checkpoints missing
+the setting retain unmasked behavior. To enable masking for an old experiment,
+start a fresh training run; a resume flag cannot override the saved behavior.
+Visualizer trace metadata records `action_masking`; baseline probability panels
+show the checkpoint's distribution under that saved setting.
+
 The observation omits the original implementation's time-since-last-arrival
 feature. It is not an exact reproduction of the original DeepRM environment.
 

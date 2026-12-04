@@ -23,9 +23,10 @@ def make_env():
                      track_decisions=True)
 
 
-def test_trace_matches_environment_decisions():
+@pytest.mark.parametrize("action_masking", [False, True])
+def test_trace_matches_environment_decisions(action_masking):
     env = make_env()
-    network = PolicyNetwork(env.observation_size, env.n_actions)
+    network = PolicyNetwork(env.observation_size, env.n_actions, action_masking=action_masking)
     trace = record_episode(env, NetworkPolicy(network), JOBS, network)
     steps = trace["steps"]
     assert [s["action"] for s in steps] == [d["action"] for d in env.decisions]
@@ -34,6 +35,9 @@ def test_trace_matches_environment_decisions():
         assert sum(s["probs"]) == pytest.approx(1.0, abs=1e-3)
         assert s["probs"][s["action"]] == max(s["probs"])  # greedy policy
         assert s["withheld"] == (s["started"] is None and bool(s["fitting"]))
+        if action_masking:
+            assert all(p == 0 for a, p in enumerate(s["probs"])
+                       if a != 0 and a not in s["fitting"])
     started = {s["started"] for s in steps if s["started"] is not None}
     assert started == {j["id"] for j in trace["jobs"] if j["start"] is not None}
     assert trace["summary"]["decisions"] == len(steps)
@@ -80,6 +84,9 @@ def test_cli_writes_page(tmp_path, capsys):
     blob = re.search(r'<script type="application/json" id="trace">(.*?)</script>', page, re.S)
     trace = json.loads(blob.group(1))
     assert trace["meta"]["policy"] == "tetris" and trace["meta"]["load"] == 1.2
+    assert trace["meta"]["action_masking"] is True
+    assert all(p == 0 for s in trace["steps"] for a, p in enumerate(s["probs"])
+               if a != 0 and a not in s["fitting"])
     assert trace["steps"] and all(len(s["probs"]) == 4 for s in trace["steps"])
     assert "tetris" in capsys.readouterr().out
 
