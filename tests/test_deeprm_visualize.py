@@ -90,14 +90,19 @@ def test_cli_visualizes_attention_checkpoint(tmp_path, capsys):
     cfg = TrainConfig(output=str(tmp_path / "run"), generator=gen.to_dict(), num_jobsets=2,
                       val_jobsets=1, num_slots=3, backlog_size=6, lookahead=6, max_time=60,
                       episodes_per_jobset=2, iterations=2, eval_every=1, workers=0,
-                      policy="attention", embed_dim=16, attention_heads=2)
+                      policy="attn-sched", embed_dim=16, attention_heads=2)
     train(cfg, log=lambda *_: None)
     assert main(["--checkpoint", str(tmp_path / "run" / "best.pt"), "--load", "0.8"]) == 0
-    page = tmp_path / "run" / "viz" / "attention_load0.8_jobset0.html"
+    page = tmp_path / "run" / "viz" / "attn-sched_load0.8_jobset0.html"
     blob = re.search(r'<script type="application/json" id="trace">(.*?)</script>',
                      page.read_text(), re.S)
     trace = json.loads(blob.group(1))
-    assert trace["meta"]["model"] == "attention"
+    assert trace["meta"]["model"] == "attn-sched" and trace["meta"]["policy"] == "model"
     assert trace["meta"]["observation"] == "features"
     assert trace["steps"] and all(len(s["probs"]) == 4 for s in trace["steps"])
-    assert "attention" not in capsys.readouterr().err
+    assert "attn-sched" in capsys.readouterr().out
+    # The old "--policy deeprm" still means the checkpoint's own model.
+    old = tmp_path / "old.html"
+    assert main(["--checkpoint", str(tmp_path / "run" / "best.pt"), "--policy", "deeprm",
+                 "--output", str(old)]) == 0
+    assert '"policy":"model"' in old.read_text()

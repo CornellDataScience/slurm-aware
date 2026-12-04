@@ -7,7 +7,8 @@ The page steps through decisions next to a timeline of every job. It uses no
 external scripts, so it opens offline in any browser.
 
 Heuristic policies have no distribution of their own; for them the page shows what
-the checkpoint would have done in the same state. Works for MLP and attention checkpoints.
+the checkpoint would have done in the same state. Works for DeepRM (MLP) and attn-sched
+checkpoints.
 """
 
 from __future__ import annotations
@@ -31,11 +32,14 @@ from slurm_aware.deeprm.train import (
     generator_config,
     load_checkpoint,
     make_env,
+    model_name,
     network_from_checkpoint,
     observation_mode,
 )
 
-POLICIES = ("deeprm", "sjf", "fifo", "packer", "tetris", "random")
+POLICIES = ("model", "sjf", "fifo", "packer", "tetris", "random")
+# "deeprm" used to mean "the checkpoint's model", whichever it is; still accepted.
+POLICY_ALIASES = {"deeprm": "model"}
 TEMPLATE = "policy_viz.html"
 PLACEHOLDER = "__TRACE_JSON__"
 
@@ -137,7 +141,8 @@ def render_html(trace: dict) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checkpoint", default="artifacts/deeprm/best.pt")
-    parser.add_argument("--policy", choices=POLICIES, default="deeprm")
+    parser.add_argument("--policy", choices=POLICIES + tuple(POLICY_ALIASES), default="model",
+                        help="model (the checkpoint's trained policy) or a heuristic")
     parser.add_argument("--load", type=float, help="Cluster load (default: mean training load)")
     parser.add_argument("--jobset", type=int, default=0,
                         help="Index into the test split, matching slurm-deeprm-evaluate")
@@ -147,6 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tetris-weight", type=float, default=0.5)
     parser.add_argument("--output", help="HTML path (default: artifacts/deeprm/viz/...)")
     args = parser.parse_args(argv)
+    args.policy = POLICY_ALIASES.get(args.policy, args.policy)
     if args.jobset < 0:
         parser.error("--jobset must be >= 0")
     try:
@@ -159,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         load = args.load if args.load is not None else float(np.mean(cfg.train_loads))
         generator = JobTraceGenerator(gen_cfg).with_load(load)
         jobs = generator.split("test", args.jobset + 1, seed)[args.jobset]
-        if args.policy == "deeprm":
+        if args.policy == "model":
             policy = NetworkPolicy(network, greedy=not args.sample, seed=seed)
         else:
             policy = heuristics(seed, args.tetris_weight)[args.policy]
@@ -169,7 +175,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     trace["meta"] = {
         "policy": args.policy,
-        "model": cfg.policy,
+        "model": model_name(cfg),
         "observation": observation_mode(cfg),
         "checkpoint": args.checkpoint,
         "load": load,
@@ -178,13 +184,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "regime": gen_cfg.arrival.regime,
         "greedy": not args.sample,
     }
-    name = cfg.policy if args.policy == "deeprm" else args.policy
+    name = model_name(cfg) if args.policy == "model" else args.policy
     output = Path(args.output or
                   f"{Path(args.checkpoint).parent}/viz/{name}_load{load:g}_jobset{args.jobset}.html")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(render_html(trace))
     s = trace["summary"]
-    print(f"{args.policy}: {s['decisions']} decisions, mean slowdown {s['mean_slowdown']:.3f}, "
+    print(f"{name}: {s['decisions']} decisions, mean slowdown {s['mean_slowdown']:.3f}, "
           f"{s['withheld']} held back -> {output}")
     return 0
 

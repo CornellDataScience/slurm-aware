@@ -55,7 +55,12 @@ from slurm_aware.deeprm.policy import (
 )
 
 CHECKPOINT_VERSION = 1
-POLICIES = ("mlp", "attention")
+POLICIES = ("mlp", "attn-sched")
+# Older names still accepted on the command line and in saved checkpoints.
+POLICY_ALIASES = {"attention": "attn-sched"}
+# How each policy's trained model is named in reports and pages: "mlp" is the paper's
+# DeepRM network; "attn-sched" is ours, so it is not called DeepRM.
+MODEL_NAMES = {"mlp": "deeprm", "attn-sched": "attn-sched"}
 _ROLLOUT_STREAM = 1000  # SeedSequence spawn-key tag for action sampling, apart from jobsets
 _GRAD_CHUNK = 4096  # decisions per forward/backward pass, to bound memory
 
@@ -75,7 +80,7 @@ class TrainConfig:
     backlog_size: int = 60
     lookahead: int = 20
     max_time: int = 500
-    # Network. "mlp" is the paper's network; "attention" is AttentionPolicy.
+    # Network. "mlp" is the paper's DeepRM network; "attn-sched" is AttentionPolicy.
     policy: str = "mlp"
     # Observation fed to the policy: None picks "image" for mlp, "features" for attention.
     # An mlp on "features" isolates the effect of the input from the architecture.
@@ -97,6 +102,9 @@ class TrainConfig:
     checkpoint_every: int = 10
     workers: int = max(0, min(8, (os.cpu_count() or 2) - 1))
 
+    def __post_init__(self) -> None:
+        self.policy = POLICY_ALIASES.get(self.policy, self.policy)
+
 
 def generator_config(cfg: TrainConfig) -> GeneratorConfig:
     gen = GeneratorConfig.from_dict(cfg.generator) if cfg.generator else GeneratorConfig()
@@ -105,12 +113,17 @@ def generator_config(cfg: TrainConfig) -> GeneratorConfig:
     return gen
 
 
+def model_name(cfg: TrainConfig) -> str:
+    """Name of the trained model, for reports: "deeprm" for the paper's MLP, else "attn-sched"."""
+    return MODEL_NAMES[cfg.policy]
+
+
 def observation_mode(cfg: TrainConfig) -> str:
     if cfg.policy not in POLICIES:
         raise ValueError(f"policy must be one of {POLICIES}.")
-    mode = cfg.observation or ("features" if cfg.policy == "attention" else "image")
-    if cfg.policy == "attention" and mode != "features":
-        raise ValueError('The attention policy needs observation="features".')
+    mode = cfg.observation or ("features" if cfg.policy == "attn-sched" else "image")
+    if cfg.policy == "attn-sched" and mode != "features":
+        raise ValueError('The attn-sched policy needs observation="features".')
     return mode
 
 
@@ -134,7 +147,7 @@ def build_jobsets(cfg: TrainConfig, split: str, count: int) -> list[list[Job]]:
 
 
 def build_network(cfg: TrainConfig, env: DeepRMEnv) -> PolicyModel:
-    if cfg.policy == "attention":
+    if cfg.policy == "attn-sched":
         return AttentionPolicy(
             env.layout, cfg.embed_dim, cfg.attention_heads, cfg.attention_layers
         )
@@ -522,7 +535,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--backlog-size", type=int, default=d.backlog_size)
     parser.add_argument("--lookahead", type=int, default=d.lookahead)
     parser.add_argument("--max-time", type=int, default=d.max_time)
-    parser.add_argument("--policy", choices=POLICIES, default=d.policy)
+    parser.add_argument("--policy", choices=POLICIES + tuple(POLICY_ALIASES), default=d.policy,
+                        help="mlp (the paper's DeepRM) or attn-sched (attention over jobs)")
     parser.add_argument("--observation", choices=("image", "features"),
                         help="Default: image for mlp, features for attention")
     parser.add_argument("--hidden-sizes", type=int, nargs="+", default=list(d.hidden_sizes))

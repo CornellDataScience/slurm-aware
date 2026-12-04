@@ -167,8 +167,9 @@
   const jobs = new Map(T.jobs.map(j => [j.id, j]));
   const fmt = (x, d = 2) => (x === null || x === undefined) ? "–" : Number(x).toFixed(d);
   const pct = p => `${Math.round(p * 100)}%`;
-  const isDeep = meta.policy === "deeprm";
-  const isAttention = meta.model === "attention";
+  // "deeprm" is how older pages marked the checkpoint's own policy.
+  const isDeep = meta.policy === "model" || meta.policy === "deeprm";
+  const modelName = meta.model === "attn-sched" || meta.model === "attention" ? "attn-sched" : "DeepRM";
   const hasProbs = steps.some(s => s.probs);
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -266,7 +267,7 @@
   let cur = 0, hover = null, anim = null, playing = false, timer = null;
 
   // ---- header ---------------------------------------------------------------
-  const policyName = { deeprm: isAttention ? "DeepRM attention" : "DeepRM", sjf: "shortest job first", fifo: "first in, first out",
+  const policyName = { model: modelName, deeprm: modelName, sjf: "shortest job first", fifo: "first in, first out",
                        packer: "Packer", tetris: "Tetris*", random: "random" }[meta.policy]
                      || meta.policy || "policy";
   const lastEvent = Math.max(1, ...T.jobs.map(j => Math.max(j.arrival, j.finish ?? 0)),
@@ -275,7 +276,7 @@
   const tEnd = clipped ? Math.ceil(lastEvent * 1.1) + 1 : Math.max(T.summary.timesteps, lastEvent);
 
   function header() {
-    const short = { deeprm: "DeepRM", sjf: "SJF", fifo: "FIFO" }[meta.policy] || policyName;
+    const short = { sjf: "SJF", fifo: "FIFO" }[meta.policy] || policyName;
     document.title = `${short} trace, jobset ${meta.jobset ?? ""}`;
     document.getElementById("title").textContent =
       `How the ${policyName}${isDeep ? " model" : " scheduler"} handled ${T.jobs.length} jobs ` +
@@ -309,7 +310,7 @@
       `<tr><td>${k}</td><td class="n">${v}</td><td class="why">${why}</td></tr>`).join("");
 
     document.getElementById("lineLabel").textContent = isDeep
-      ? "model's chance of waiting" : "DeepRM's chance of waiting in this state";
+      ? "model's chance of waiting" : `${modelName}'s chance of waiting in this state`;
     if (!hasProbs) document.getElementById("lineKey").style.display = "none";
     document.getElementById("slider").max = Math.max(0, N - 1);
     document.getElementById("typeKey").innerHTML = types.map(t =>
@@ -578,7 +579,7 @@
     const head = `<tr><th>job</th><th>type</th>` +
       T.resources.map((_, r) => `<th class="n">${resShort(r)}</th>`).join("") +
       `<th class="n">runs</th><th class="n">waited</th><th>can start now?</th>` +
-      (s.probs ? `<th class="n">${isDeep ? "model" : "DeepRM"}</th>` : "") + `</tr>`;
+      (s.probs ? `<th class="n">${isDeep ? "model" : modelName}</th>` : "") + `</tr>`;
     const rows = s.slots.map((j, m) => {
       if (!j) return "";
       const a = m + 1, fits = s.fitting.includes(a);
@@ -655,7 +656,7 @@
     const text = document.getElementById("probText");
     document.getElementById("probTitle").innerHTML = isDeep
       ? `What the model preferred <small>chance of picking each option at this decision</small>`
-      : `What DeepRM would have preferred <small>in ${policyName}'s situation, for comparison</small>`;
+      : `What ${modelName} would have preferred <small>in ${policyName}'s situation, for comparison</small>`;
     if (!s || !s.probs) { svg.innerHTML = ""; text.textContent = ""; return; }
     const W = svg.clientWidth || 400, H = 150, top = 16, base = H - 22;
     const opts = [0];
@@ -681,7 +682,7 @@
     svg.innerHTML = out;
     const top1 = argmax === 0 ? "wait" : (s.slots[argmax - 1] ? `job ${s.slots[argmax - 1].id}` : "an empty position");
     text.textContent = `bars are labelled by job; grey bars are jobs that do not fit, and picking one means waiting.  ` +
-      `chance of waiting overall ${pct(pAdvance(s))}` + (isDeep ? "" : `.  DeepRM's top choice: ${top1}`);
+      `chance of waiting overall ${pct(pAdvance(s))}` + (isDeep ? "" : `.  ${modelName}'s top choice: ${top1}`);
   }
 
   // ---- whole run: usage + job timeline -------------------------------------

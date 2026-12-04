@@ -13,6 +13,7 @@ from slurm_aware.deeprm.train import (  # noqa: E402
     build_network,
     load_checkpoint,
     make_env,
+    model_name,
     network_from_checkpoint,
     observation_mode,
     train,
@@ -134,17 +135,17 @@ def small_cfg(tmp_path, **overrides):
     values = dict(output=str(tmp_path / "run"), generator=gen.to_dict(), num_jobsets=2,
                   val_jobsets=1, num_slots=3, backlog_size=6, lookahead=6, max_time=60,
                   episodes_per_jobset=2, iterations=2, eval_every=1, workers=0,
-                  policy="attention", embed_dim=16, attention_heads=2)
+                  policy="attn-sched", embed_dim=16, attention_heads=2)
     values.update(overrides)
     return TrainConfig(**values)
 
 
 def test_config_selects_observation_and_network(tmp_path):
     assert observation_mode(TrainConfig()) == "image"
-    assert observation_mode(TrainConfig(policy="attention")) == "features"
+    assert observation_mode(TrainConfig(policy="attn-sched")) == "features"
     assert observation_mode(TrainConfig(observation="features")) == "features"
     with pytest.raises(ValueError):
-        observation_mode(TrainConfig(policy="attention", observation="image"))
+        observation_mode(TrainConfig(policy="attn-sched", observation="image"))
     with pytest.raises(ValueError):
         observation_mode(TrainConfig(policy="transformer"))
     cfg = small_cfg(tmp_path, policy="mlp", observation="features")
@@ -156,10 +157,22 @@ def test_config_selects_observation_and_network(tmp_path):
 def test_attention_training_checkpoint_roundtrip(tmp_path):
     train(small_cfg(tmp_path), log=lambda *_: None)
     network, cfg = network_from_checkpoint(load_checkpoint(tmp_path / "run" / "latest.pt"))
-    assert isinstance(network, AttentionPolicy) and cfg.policy == "attention"
+    assert isinstance(network, AttentionPolicy) and cfg.policy == "attn-sched"
     env = make_env(cfg)
     env.reset([Job(0, 0, 2, (1, 0, 1))])
     assert 0 <= NetworkPolicy(network)(env) < env.n_actions
+
+
+def test_old_attention_name_still_loads(tmp_path):
+    assert TrainConfig(policy="attention").policy == "attn-sched"
+    train(small_cfg(tmp_path), log=lambda *_: None)
+    path = tmp_path / "run" / "latest.pt"
+    state = load_checkpoint(path)
+    state["train_config"]["policy"] = "attention"  # as saved before the rename
+    torch.save(state, path)
+    network, cfg = network_from_checkpoint(load_checkpoint(path))
+    assert isinstance(network, AttentionPolicy) and cfg.policy == "attn-sched"
+    assert model_name(cfg) == "attn-sched" and model_name(TrainConfig()) == "deeprm"
 
 
 def test_gym_wrapper_accepts_feature_observations():

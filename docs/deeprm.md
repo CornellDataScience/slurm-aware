@@ -89,10 +89,13 @@ then wait for A's completion and C's arrival at time 3. Start B and C together:
 The clock visits `0 → 1 → 3 → 4 → 5`, and total reward is `−4`.
 `test_hand_calculated_event_schedule_and_rewards` verifies this schedule.
 
-## Attention policy (optional, not in the paper)
+## attn-sched: attention policy (optional, not in the paper)
 
-`--policy attention` replaces the paper's MLP over flattened images with a network
-that reads the same information as numbers. Only the input and the network
+`--policy attn-sched` replaces the paper's MLP over flattened images with a network
+that reads the same information as numbers. It is our model, not DeepRM, so reports
+and pages call it attn-sched; "DeepRM" means only the paper's MLP (`--policy mlp`).
+The old name `attention` is still accepted, and checkpoints saved with it load as
+attn-sched. Only the input and the network
 change; the generator, environment rules, reward, actions and REINFORCE are
 unchanged, so both policies train and test on identical jobsets.
 
@@ -177,7 +180,7 @@ uv run --extra deeprm slurm-deeprm-train --output artifacts/deeprm --resume arti
 # Evaluate on held-out jobsets at loads 10%..190%
 uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm/best.pt --output artifacts/deeprm/eval
 
-# Step through one episode's decisions in the browser (MLP or attention checkpoint)
+# Step through one episode's decisions in the browser (DeepRM or attn-sched checkpoint)
 uv run --extra deeprm slurm-deeprm-visualize --checkpoint artifacts/deeprm/best.pt --jobset 0
 ```
 
@@ -185,7 +188,7 @@ Useful training options:
 - `--regime bursty`
 - `--train-loads 0.5 0.9 1.3`: cycle jobsets through several loads
 - `--hidden-sizes 64 32`
-- `--policy attention` (with `--embed-dim`, `--attention-heads`,
+- `--policy attn-sched` (with `--embed-dim`, `--attention-heads`,
   `--attention-layers`), or `--observation features` for the MLP on numbers
 - `--episodes-per-jobset`
 - `--workers N`: parallel rollout processes. Results don't depend on N, because
@@ -237,12 +240,14 @@ Jobs are colored by type. Stepping forward one decision (next, right arrow or
 playback) animates its effect; other moves are instant.
 
 `--jobset i` is the same jobset as the i-th test jobset in `slurm-deeprm-evaluate`.
-`--policy sjf` (or `fifo`, `packer`, `tetris`, `random`) runs a heuristic instead
-and shows the checkpoint's probabilities in that heuristic's states, for
-comparison. `--sample` samples DeepRM's actions instead of taking the argmax.
-It works for MLP and attention checkpoints. For an attention checkpoint, the
-"Model input" section still draws the paper's image grid for reference, although
-that model reads the same information as numbers per job.
+By default (`--policy model`) it plays the checkpoint's own model; `--policy sjf`
+(or `fifo`, `packer`, `tetris`, `random`) runs a heuristic instead and shows the
+checkpoint's probabilities in that heuristic's states, for comparison. The old
+`--policy deeprm` still means the checkpoint's model. `--sample` samples the model's
+actions instead of taking the argmax.
+It works for DeepRM and attn-sched checkpoints, and names the model on the page.
+For attn-sched, the "Model input" section still draws the paper's image grid for
+reference, although that model reads the same information as numbers per job.
 
 ## Gymnasium interface
 
