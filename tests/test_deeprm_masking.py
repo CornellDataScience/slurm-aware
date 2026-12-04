@@ -132,12 +132,15 @@ def test_legacy_checkpoint_load_and_resume_remain_unmasked(tmp_path):
                       iterations=1, workers=0, action_masking=False)
     train(cfg, log=lambda *_: None)
     checkpoint = load_checkpoint(tmp_path / "legacy" / "latest.pt")
+    assert checkpoint["version"] == CHECKPOINT_VERSION == 2
+    checkpoint["version"] = 1
+    checkpoint.pop("training_kind")
     del checkpoint["train_config"]["action_masking"]
     path = tmp_path / "legacy.pt"
     torch.save(checkpoint, path)
     net, restored = network_from_checkpoint(load_checkpoint(path))
     assert net.action_masking is restored.action_masking is False
-    assert checkpoint["version"] == CHECKPOINT_VERSION == 1
+    assert checkpoint["version"] == 1
     env = make_env(restored)
     env.reset([])
     assert (net.probabilities(env.observation()[None])[0] > 0).all()

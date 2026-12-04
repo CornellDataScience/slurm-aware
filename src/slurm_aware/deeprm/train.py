@@ -48,7 +48,7 @@ from slurm_aware.deeprm.generator import GeneratorConfig, JobTraceGenerator, job
 from slurm_aware.deeprm.jobs import Job
 from slurm_aware.deeprm.policy import NetworkPolicy, PolicyNetwork, mask_logits, sample_actions
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 _ROLLOUT_STREAM = 1000  # SeedSequence spawn-key tag for action sampling, apart from jobsets
 _GRAD_CHUNK = 4096  # decisions per forward/backward pass, to bound memory
 
@@ -295,8 +295,12 @@ def _save(path: Path, state: dict) -> None:
 
 def load_checkpoint(path: str | Path) -> dict:
     state = torch.load(path, map_location="cpu", weights_only=True)
-    if state.get("version") != CHECKPOINT_VERSION:
-        raise ValueError(f"{path} is not a version-{CHECKPOINT_VERSION} DeepRM checkpoint.")
+    if state.get("version") not in (1, CHECKPOINT_VERSION):
+        raise ValueError(f"{path} is not a supported DeepRM checkpoint.")
+    if state.get("version") == CHECKPOINT_VERSION and state.get("training_kind") not in (
+        "rl", "imitation"
+    ):
+        raise ValueError(f"{path} has an unsupported training kind.")
     return state
 
 
@@ -314,6 +318,17 @@ def network_from_checkpoint(state: Mapping) -> tuple[PolicyNetwork, TrainConfig]
     network.load_state_dict(state["policy"])
     network.eval()
     return network, cfg
+
+
+def validate_initialization(cfg: TrainConfig, source: Mapping) -> None:
+    """Check semantic compatibility, including layouts with identical tensor shapes."""
+    previous = config_from_checkpoint(source)
+    for field in ("hidden_sizes", "activation", "num_slots", "backlog_size", "lookahead",
+                  "action_masking"):
+        if getattr(cfg, field) != getattr(previous, field):
+            raise ValueError(f"Initialization checkpoint has incompatible {field}.")
+    if generator_config(cfg).cluster != generator_config(previous).cluster:
+        raise ValueError("Initialization checkpoint has incompatible resource names/capacities.")
 
 
 LOG_FIELDS = (
@@ -341,10 +356,21 @@ def train(
     cfg: TrainConfig,
     resume: str | Path | None = None,
     log=functools.partial(print, flush=True),
+    *,
+    init_from: str | Path | None = None,
 ) -> dict:
+    if resume and init_from:
+        raise ValueError("--resume and --init-from are mutually exclusive.")
     output = Path(cfg.output)
-    output.mkdir(parents=True, exist_ok=True)
+    if init_from and output.resolve() == Path(init_from).resolve().parent:
+        raise ValueError("Initialization requires a different output directory from its source.")
     state = load_checkpoint(resume) if resume else None
+    if state and state.get("training_kind", "rl") != "rl":
+        raise ValueError("Cannot resume imitation training here; use --init-from instead.")
+    source = load_checkpoint(init_from) if init_from else None
+    if source:
+        validate_initialization(cfg, source)
+    output.mkdir(parents=True, exist_ok=True)
     if state:
         # Everything but output location, parallelism and total iterations is restored.
         overrides = {"output": cfg.output, "workers": cfg.workers, "iterations": cfg.iterations}
@@ -357,6 +383,16 @@ def train(
         network.parameters(), lr=cfg.lr, alpha=cfg.rmsprop_alpha, eps=cfg.rmsprop_eps
     )
     start, best, elapsed = 0, math.inf, 0.0
+    initialization = state.get("initialization") if state else None
+    if source:
+        network.load_state_dict(source["policy"])
+        initialization = {
+            "source": str(Path(init_from).resolve()),
+            "training_kind": source.get("training_kind", "rl"),
+            "iteration": source.get("iteration"),
+            "epoch": source.get("epoch"),
+            "imitation_metadata": source.get("imitation_metadata"),
+        }
     if state:
         network.load_state_dict(state["policy"])
         optimizer.load_state_dict(state["optimizer"])
@@ -388,6 +424,21 @@ def train(
         )
     sjf_val = references["sjf"]["mean_slowdown"]
     fifo_val = references["fifo"]
+
+    if source:
+        best = greedy_slowdown(network, env, val_sets)
+        initialization["initial_val_slowdown"] = best
+        initial = {
+            "version": CHECKPOINT_VERSION, "training_kind": "rl",
+            "train_config": asdict(cfg), "generator": generator_config(cfg).to_dict(),
+            "policy": network.state_dict(), "optimizer": optimizer.state_dict(),
+            "iteration": -1, "best_val_slowdown": best, "sjf_val_slowdown": sjf_val,
+            "fifo_val_metrics": fifo_val, "elapsed": 0.0, "initialization": initialization,
+        }
+        _save(output / "best.pt", initial)
+        _save(output / "latest.pt", initial)
+        (output / "initialization.json").write_text(json.dumps(initialization, indent=2) + "\n")
+        log(f"Initialized from {init_from} | initial validation slowdown {best:.3f}")
 
     log_path = output / "train_log.csv"
     new_log = not (state and log_path.exists())
@@ -468,6 +519,8 @@ def train(
             if (iteration + 1) % cfg.checkpoint_every == 0 or last or is_best:
                 checkpoint = {
                     "version": CHECKPOINT_VERSION,
+                    "training_kind": "rl",
+                    "initialization": initialization,
                     "train_config": asdict(cfg),
                     "generator": generator_config(cfg).to_dict(),
                     "policy": network.state_dict(),
@@ -519,7 +572,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--eval-every", type=int, default=d.eval_every)
     parser.add_argument("--checkpoint-every", type=int, default=d.checkpoint_every)
     parser.add_argument("--workers", type=int, default=d.workers, help="0 = no subprocesses")
-    parser.add_argument("--resume", help="Checkpoint to continue from (e.g. .../latest.pt)")
+    initialization = parser.add_mutually_exclusive_group()
+    initialization.add_argument("--resume", help="RL checkpoint to continue, including optimizer")
+    initialization.add_argument("--init-from", help="Policy checkpoint for a fresh RL run")
     args = parser.parse_args(argv)
     try:
         generator = (
@@ -552,7 +607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             checkpoint_every=args.checkpoint_every,
             workers=args.workers,
         )
-        result = train(cfg, resume=args.resume)
+        result = train(cfg, resume=args.resume, init_from=args.init_from)
     except (OSError, ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -23,6 +23,7 @@ See the [archive index](../archive/README.md) for the retired and deferred work.
 | `gym_env.py` | `DeepRMGymEnv`: Gymnasium spaces, seeded workloads, registration |
 | `policy.py` | `PolicyNetwork` (MLP → softmax over actions), `NetworkPolicy` wrapper |
 | `train.py` | REINFORCE with the per-decision baseline, workers, logging, checkpoints |
+| `imitate.py` | Standalone SJF demonstration collection and supervised policy training |
 | `baselines.py` | `SJF`, `Packer`, `TetrisStar`, `RandomFit` as env policies |
 | `evaluate.py` | Slowdown vs. load, withholding/job-size analysis, training cost, plots |
 | `visualize.py` | One-episode decision trace as an offline HTML page (`policy_viz.html`) |
@@ -158,6 +159,60 @@ These were not in the original spec. All are configurable.
   scores `0.5 × packer + 0.5 × (1 / duration)`.
 - **Convergence** (evaluation): the first iteration after which the 20-iteration
   moving average of training slowdown stays within 5% of its final value.
+
+## SJF imitation and RL initialization
+
+```sh
+uv run --extra deeprm slurm-deeprm-imitate --output artifacts/deeprm/sjf-imitation
+uv run --extra deeprm slurm-deeprm-evaluate --checkpoint artifacts/deeprm/sjf-imitation/best.pt --output artifacts/deeprm/sjf-imitation/eval
+uv run --extra deeprm slurm-deeprm-train --init-from artifacts/deeprm/sjf-imitation/best.pt --output artifacts/deeprm/sjf-finetuned
+```
+
+The imitation command runs SJF once per generated training/validation workload,
+copying pre-action observations, valid-action masks, and teacher actions. It
+preserves shortest-fitting-job selection, lowest-slot tie-breaking, repeated
+starts at the same timestamp, and forced waits. Demonstrations stay in memory
+and are reused across epochs; there is no dataset export or imitation resume.
+Training and validation use independent existing seed splits; test data is unused.
+
+Defaults are 30 epochs, batch size 256, Adam learning rate `1e-3`, and the existing
+workload/environment/network defaults. Options include `--epochs`, `--batch-size`,
+`--lr`, `--seed`, `--num-jobsets`, `--val-jobsets`, `--train-loads`,
+`--generator-config`, `--regime`, `--num-slots`, `--backlog-size`, `--lookahead`,
+`--max-time`, `--hidden-sizes`, `--activation`, and `--[no-]action-masking`.
+Action masking defaults to enabled. Cross-entropy and teacher agreement exclude
+states with only one valid action, while all decisions remain in rollouts.
+Empty splits or splits without a non-forced decision fail with a clear error.
+
+Every epoch evaluates both teacher-action agreement and the greedy learned
+policy controlling its own validation episodes. Logs report losses, slowdown,
+p95/p99 waiting, resource utilization, and truncation, with SJF reference metrics.
+`best.pt` minimizes validation mean slowdown, breaking ties by validation loss;
+`latest.pt` saves the final epoch. `imitation_log.csv` and
+`imitation_summary.json` record configuration, counts, and collection/training time.
+Both checkpoints work with the existing evaluation and visualization commands.
+
+`--init-from` accepts imitation or RL checkpoints and loads only policy weights.
+The new RL configuration controls workloads, seeds, and hyperparameters. Network
+architecture, activation, slots, backlog observation size, lookahead, resource
+names/order/capacities, and masking must match the source. Repeat any custom
+interface flags on the RL command. Use a different output directory to preserve
+the source model. Initialization provenance and initial validation slowdown are
+saved in RL checkpoints and `initialization.json`.
+
+Before any RL update, the initialized policy is saved as `best.pt` and `latest.pt`
+with iteration `-1` (zero completed updates). It remains best unless validation
+slowdown improves. `--resume` restores an RL optimizer and counter, including from
+iteration `-1`; it rejects imitation checkpoints. `--init-from` and `--resume`
+are mutually exclusive. Omitting both retains random initialization. New
+checkpoints use version 2 with a training kind; version-1 RL checkpoints still load.
+
+For a small pipeline check, use 2 training jobsets, 1 validation jobset, and 1
+imitation epoch; then run RL for 1 iteration with 2 episodes per jobset and
+`--workers 0`. This checks the handoff, not scheduling improvement. For experiments,
+compare SJF, imitation only, random-initialized RL, and imitation-initialized RL
+on identical test workloads across several seeds. Include unfinished jobs and
+truncations, and add imitation collection/training cost to the RL cost.
 
 ## Running it
 

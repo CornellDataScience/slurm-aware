@@ -52,6 +52,22 @@ New generated workloads and experiment outputs go under `data/generated/` and
 `artifacts/`. Those paths are ignored by Git. Historical outputs are under
 `archive/data/` and `archive/artifacts/`.
 
+## Start RL from an SJF imitation policy
+
+Train a reusable imitation checkpoint, then initialize a separate RL experiment:
+
+```sh
+uv run --extra deeprm slurm-deeprm-imitate --output artifacts/deeprm/sjf-imitation
+uv run --extra deeprm slurm-deeprm-train --init-from artifacts/deeprm/sjf-imitation/best.pt --output artifacts/deeprm/sjf-finetuned
+```
+
+Imitation collects SJF examples once and trains with supervised cross-entropy.
+The RL run loads policy weights into a fresh optimizer and learns from simulator
+rewards; imitation does not run during RL episodes. Use `--resume` to continue an
+existing RL run with its optimizer and iteration count. See the
+[imitation guide](docs/deeprm.md#sjf-imitation-and-rl-initialization) for options,
+checkpoint compatibility, and experiment comparisons.
+
 ## DeepRM and Gymnasium
 
 `src/slurm_aware/deeprm/` provides an event-driven simulator where an agent

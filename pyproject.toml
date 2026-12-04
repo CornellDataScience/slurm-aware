@@ -12,6 +12,7 @@ dependencies = []
 [project.scripts]
 slurm-deeprm-generate = "slurm_aware.deeprm.generator:main"
 slurm-deeprm-train = "slurm_aware.deeprm.train:main"
+slurm-deeprm-imitate = "slurm_aware.deeprm.imitate:main"
 slurm-deeprm-evaluate = "slurm_aware.deeprm.evaluate:main"
 slurm-deeprm-visualize = "slurm_aware.deeprm.visualize:main"
 
