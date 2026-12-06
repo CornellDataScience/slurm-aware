@@ -153,6 +153,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sample", action="store_true", help="Sample actions instead of argmax")
     parser.add_argument("--tetris-weight", type=float, default=0.5)
     parser.add_argument("--output", help="HTML path (default: artifacts/deeprm/viz/...)")
+    parser.add_argument("--label", help="Model display name (default: DeepRM or attn-sched)")
     args = parser.parse_args(argv)
     args.policy = POLICY_ALIASES.get(args.policy, args.policy)
     if args.jobset < 0:
@@ -188,6 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "action_masking": network.action_masking,
         "placement": cfg.placement,
         "clock": cfg.clock,
+        "label": args.label,
     }
     name = model_name(cfg) if args.policy == "model" else args.policy
     output = Path(args.output or

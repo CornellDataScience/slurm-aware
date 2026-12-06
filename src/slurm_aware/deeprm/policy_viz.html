@@ -169,7 +169,7 @@
   const pct = p => `${Math.round(p * 100)}%`;
   // "deeprm" is how older pages marked the checkpoint's own policy.
   const isDeep = meta.policy === "model" || meta.policy === "deeprm";
-  const modelName = meta.model === "attn-sched" || meta.model === "attention" ? "attn-sched" : "DeepRM";
+  const modelName = meta.label ? meta.label : meta.model === "attn-sched" || meta.model === "attention" ? "attn-sched" : "DeepRM";
   const hasProbs = steps.some(s => s.probs);
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

@@ -113,3 +113,7 @@ def test_cli_visualizes_attention_checkpoint(tmp_path, capsys):
     assert main(["--checkpoint", str(tmp_path / "run" / "best.pt"), "--policy", "deeprm",
                  "--output", str(old)]) == 0
     assert '"policy":"model"' in old.read_text()
+    labelled = tmp_path / "labelled.html"
+    assert main(["--checkpoint", str(tmp_path / "run" / "best.pt"), "--label",
+                 "Attention Scheduling", "--output", str(labelled)]) == 0
+    assert '"label":"Attention Scheduling"' in labelled.read_text()
